@@ -8,8 +8,13 @@ import org.springframework.web.servlet.function.ServerResponse;
 
 @Configuration
 public class GatewayConfig {
+    /*
     @Bean
     public RouterFunction<ServerResponse> routerFunction(){
         return GatewayRouterFunctions.route().build();
     }
+    */
+
+
 }
+
