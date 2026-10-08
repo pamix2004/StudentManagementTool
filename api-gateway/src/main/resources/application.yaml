@@ -8,5 +8,3 @@ spring:
               uri: lb://CORE-SERVICE
               predicates:
                 - Path=/core-service/**
-              filters:
-                - RemoveRequestHeader=x-user-id

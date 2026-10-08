@@ -11,6 +11,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
 import javax.crypto.SecretKey;
@@ -35,8 +36,7 @@ public class CustomSecurityConfig {
                         .requestMatchers("/core-service/test").permitAll()   // all methods
                         .anyRequest().authenticated()
                 ).oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
-
-                .httpBasic(Customizer.withDefaults());   // so you get 401 instead of 403
+                .addFilterAfter(new CustomFilter(), BearerTokenAuthenticationFilter.class);
         return http.build();
     }
 
