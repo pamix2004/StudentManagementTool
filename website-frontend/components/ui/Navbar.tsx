@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TestRequestLinks } from "./TestRequestLinks";
 
 const navLinks = [
   { href: "/tasks", label: "Kanban" },
@@ -6,6 +7,8 @@ const navLinks = [
   { href: "/notes", label: "Notes" },
   { href: "/flashcards", label: "Flashcards" },
   { href: "/statistics", label: "Statistics" },
+  { href: "/test", label: "Test API" },
+  { href: "/testForAuthenticatedUser", label: "Test Auth API" },
 ];
 
 export function Navbar() {
