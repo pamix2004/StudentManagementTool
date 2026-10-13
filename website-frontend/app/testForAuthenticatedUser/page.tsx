@@ -1,6 +1,7 @@
 // app/page.js
 import { Suspense } from 'react';
 import { cookies } from 'next/headers';
+import { fetchApi } from '@/lib/apiClient';
 
 async function UserData() {
   // 1. Get the cookies (Note: await is required in Next.js 15+)
@@ -8,12 +9,7 @@ async function UserData() {
   const token = cookieStore.get('auth_token')?.value;
 
   // 2. Pass the token into the headers
-  const res = await fetch('http://localhost:8080/core-service/testForAuthenticatedUsers', {
-    cache: 'no-store', // Crucial: prevents serving cached private data to other users
-    headers: {
-      'Authorization': `Bearer ${token || ''}`
-    }
-  });
+  const res = await fetchApi("http://localhost:8080/core-service/testForAuthenticatedUsers");
 
   const status = res.status;
   const body = await res.text();
