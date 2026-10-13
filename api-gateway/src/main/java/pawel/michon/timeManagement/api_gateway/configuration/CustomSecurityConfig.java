@@ -7,10 +7,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtException;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
@@ -19,7 +19,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Arrays;
+import java.util.Objects;
 
 @Configuration
 @EnableWebSecurity
@@ -49,10 +51,27 @@ public class CustomSecurityConfig {
      * */
     @Bean
     public JwtDecoder jwtDecoder() {
+        SecretKey key = new SecretKeySpec(this.secretKey.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
 
-        SecretKey secretKey = new SecretKeySpec(this.secretKey.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
+                .macAlgorithm(MacAlgorithm.HS256)
+                .build();
 
-        return NimbusJwtDecoder.withSecretKey(secretKey).build();
+        // sub must be present and not blank
+        OAuth2TokenValidator<Jwt> requireSub = new JwtClaimValidator<String>(
+                JwtClaimNames.SUB, sub -> sub != null && !sub.isBlank());
+
+        // exp must be present (the timestamp validator below checks it isn't in the past)
+        OAuth2TokenValidator<Jwt> requireExp = new JwtClaimValidator<Instant>(
+                JwtClaimNames.EXP, Objects::nonNull);
+
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefault(),   // exp/nbf vs. current time, 60s clock skew
+                requireExp,
+                requireSub
+        ));
+
+        return decoder;
     }
 
     @Bean
