@@ -39,7 +39,7 @@ public class CustomSecurityConfig {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/error","/validate").permitAll()
-                        .requestMatchers("/core-service/test").permitAll()   // all methods
+                        .requestMatchers("/core-service/test","/core-service/login","/core-service/register").permitAll()   // all methods
                         .anyRequest().authenticated()
                 ).oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
                 .addFilterAfter(new CustomFilter(), BearerTokenAuthenticationFilter.class);
