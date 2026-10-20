@@ -7,101 +7,83 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.net.Authenticator;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
+import java.util.List;
 
-
-
-
+/**
+ * Always removes any client-supplied x-user-id header, and re-adds it only
+ * from the subject of a verified JWT. Unauthenticated requests (e.g. to
+ * public routes like /login) are forwarded WITHOUT the header.
+ */
 public class CustomFilter extends OncePerRequestFilter {
+
+    static final String USER_ID_HEADER = "x-user-id";
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
 
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.getPrincipal() instanceof Jwt) {
-            Jwt jwt = (Jwt) authentication.getPrincipal();
-            String subject = jwt.getSubject();
-
-            // 1. Extract or generate your dynamic data
-            String dynamicUserId = subject;
-
-            // 2. Wrap the request
-            MutableHeaderRequestWrapper wrappedRequest = new MutableHeaderRequestWrapper(request);
-
-            // 3. Inject the header (this now safely overwrites any existing client header)
-            wrappedRequest.putHeader("x-user-id", dynamicUserId);
-
-            // 4. Pass the modified request down the chain
-            filterChain.doFilter(wrappedRequest, response);
-
-        }
-        else{
-            filterChain.doFilter(request, response);
+        String userId = null;
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth && auth.isAuthenticated()) {
+            userId = jwtAuth.getToken().getSubject(); // validator guarantees non-blank
         }
 
-
+        // Wrap EVERY request, so a spoofed header can never pass through.
+        filterChain.doFilter(new TrustedHeaderRequestWrapper(request, userId), response);
     }
 
-    // --- Helper class required to modify headers securely ---
-    private static class MutableHeaderRequestWrapper extends HttpServletRequestWrapper {
-        private final Map<String, String> customHeaders = new HashMap<>();
+    private static final class TrustedHeaderRequestWrapper extends HttpServletRequestWrapper {
 
-        public MutableHeaderRequestWrapper(HttpServletRequest request) {
+        /** Verified user id, or null to strip the header entirely. */
+        private final String userId;
+
+        TrustedHeaderRequestWrapper(HttpServletRequest request, String userId) {
             super(request);
+            this.userId = userId;
         }
 
-        public void putHeader(String name, String value) {
-            // Force lowercase to prevent case-sensitive bypasses (e.g., "X-User-Id")
-            this.customHeaders.put(name.toLowerCase(), value);
+        // equalsIgnoreCase is locale-independent (unlike toLowerCase() without a Locale)
+        private static boolean isUserIdHeader(String name) {
+            return name != null && USER_ID_HEADER.equalsIgnoreCase(name);
         }
 
         @Override
         public String getHeader(String name) {
-            String lowerCaseName = name.toLowerCase();
-            if (customHeaders.containsKey(lowerCaseName)) {
-                return customHeaders.get(lowerCaseName);
-            }
-            return super.getHeader(name);
+            return isUserIdHeader(name) ? userId : super.getHeader(name);
         }
 
         @Override
         public Enumeration<String> getHeaders(String name) {
-            String lowerCaseName = name.toLowerCase();
-            if (customHeaders.containsKey(lowerCaseName)) {
-                // Completely discard super.getHeaders() to hide the user's original input
-                return Collections.enumeration(Collections.singletonList(customHeaders.get(lowerCaseName)));
+            if (isUserIdHeader(name)) {
+                return userId == null
+                        ? Collections.emptyEnumeration()
+                        : Collections.enumeration(List.of(userId));
             }
             return super.getHeaders(name);
         }
 
         @Override
         public Enumeration<String> getHeaderNames() {
-            // Use a Set instead of a List to prevent duplicate header names in the final request
-            Set<String> names = new HashSet<>();
-
-            // Add original headers (normalized to lowercase for consistency)
-            Enumeration<String> originalNames = super.getHeaderNames();
-            while (originalNames.hasMoreElements()) {
-                names.add(originalNames.nextElement().toLowerCase());
+            List<String> names = new ArrayList<>();
+            Enumeration<String> original = super.getHeaderNames();
+            while (original.hasMoreElements()) {
+                String name = original.nextElement();
+                if (!isUserIdHeader(name)) {
+                    names.add(name);
+                }
             }
-
-            // Add our custom headers
-            names.addAll(customHeaders.keySet());
+            if (userId != null) {
+                names.add(USER_ID_HEADER);
+            }
             return Collections.enumeration(names);
         }
     }
 }
-
-

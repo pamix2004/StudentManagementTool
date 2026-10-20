@@ -1,5 +1,7 @@
 package pawel.michon.timeManagement.core_service.controller;
 
+
+import jakarta.ws.rs.core.SecurityContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -7,7 +9,13 @@ import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import pawel.michon.timeManagement.core_service.entity.User;
+import pawel.michon.timeManagement.core_service.exception.InvalidPasswordException;
 import pawel.michon.timeManagement.core_service.repository.UserRepository;
+import pawel.michon.timeManagement.core_service.util.PasswordEnforcer;
+
+import java.util.Optional;
 
 @RestController
 public class AuthenticationController {
@@ -15,10 +23,14 @@ public class AuthenticationController {
     @Autowired
     UserRepository userRepository;
 
+    @Autowired
+    PasswordEnforcer passwordEnforcer;
+
     @PostMapping("/core-service/login")
     public ResponseEntity<String> login(@RequestParam("email") String email, @RequestParam("password") String unhashedPassword){
         String pw_hash = BCrypt.hashpw(unhashedPassword, BCrypt.gensalt(12));
         System.out.println("Unhashed password: "+unhashedPassword);
+
 
         //cmp hashed and unhashed password, if boolean is true you can generate jwt token
 
@@ -30,29 +42,42 @@ public class AuthenticationController {
     @PostMapping("/core-service/register")
     public ResponseEntity<String> register(@RequestParam("email") String email, @RequestParam("password") String unhashedPassword){
 
-
-
         //if user already exists and has activated their account we should return wrong response
 
+        Optional<User> user = userRepository.findByEmail(email);
+        if(user.isPresent() && user.get().getVerified()){
+            return new ResponseEntity<>("Account with this email is already active",HttpStatus.CONFLICT);
+        }
+
         //do some basic passwrod checking, if it is wrong we should return wrong response
-
-        //up to this point password is accepted  so we can act on a database
-
-        //let's hash password and save it locally
-
-        //if a user already exists we can modify password column, if they don't exist we can add brand new row
-
-
-        if (userRepository.existsByEmail(email)) {
-            System.out.println("User with email " + email + " exists");
-        } else {
-            System.out.println( "User with email " + email + " does not exist");
+        try{
+            passwordEnforcer.checkPasswordStrength(unhashedPassword);
+        } catch (InvalidPasswordException e) {
+            return new ResponseEntity<>("Password is too weak",HttpStatus.UNPROCESSABLE_CONTENT);
         }
 
 
 
+
+        //up to this point password is accepted  so we can act on a database
+        //let's hash password and save it locally
         String pw_hash = BCrypt.hashpw(unhashedPassword, BCrypt.gensalt(12));
-        System.out.println("Unhashed password: "+unhashedPassword);
+
+
+        //if a user already exists we can modify password column, if they don't exist we can add brand new row
+
+        if(user.isPresent()){
+            user.get().setPassword(pw_hash);
+            userRepository.save(user.get());
+        }
+
+        else{
+            User newUser = new User();
+            newUser.setEmail(email);
+            newUser.setPassword(pw_hash);
+            newUser.setVerified(false);
+            userRepository.save(newUser);
+        }
         return new ResponseEntity<>(HttpStatus.OK);
     }
 
