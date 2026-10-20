@@ -3,6 +3,7 @@ package pawel.michon.timeManagement.core_service.controller;
 
 import jakarta.ws.rs.core.SecurityContext;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.bcrypt.BCrypt;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.exception.InvalidPasswordException;
 import pawel.michon.timeManagement.core_service.repository.UserRepository;
+import pawel.michon.timeManagement.core_service.util.JwtService;
 import pawel.michon.timeManagement.core_service.util.PasswordEnforcer;
 
 import java.util.Optional;
@@ -26,17 +28,33 @@ public class AuthenticationController {
     @Autowired
     PasswordEnforcer passwordEnforcer;
 
+    @Value("${app.secretKey}")
+    private String secretKey;
+
+    @Autowired
+    JwtService jwtService;
+
     @PostMapping("/core-service/login")
     public ResponseEntity<String> login(@RequestParam("email") String email, @RequestParam("password") String unhashedPassword){
-        String pw_hash = BCrypt.hashpw(unhashedPassword, BCrypt.gensalt(12));
-        System.out.println("Unhashed password: "+unhashedPassword);
 
+        //check if user exists
+        Optional<User> user = userRepository.findByEmail(email);
 
-        //cmp hashed and unhashed password, if boolean is true you can generate jwt token
+        //same response for unknown email and wrong password, so nobody can probe which emails are registered
+        if(user.isEmpty()){
+            return new ResponseEntity<>("Invalid email or password", HttpStatus.UNAUTHORIZED);
+        }
 
+        String storedHash = user.get().getPassword();
 
+        //BCrypt.checkpw reads the salt from the stored hash, hashes the given password with it and compares
+        if(storedHash == null || !BCrypt.checkpw(unhashedPassword, storedHash)){
+            return new ResponseEntity<>("Invalid email or password", HttpStatus.UNAUTHORIZED);
+        }
 
-        return new ResponseEntity<>(HttpStatus.OK);
+        //credentials are valid, generate a token valid for 1 hour with sub = user id and is_activated from the database
+        String token = jwtService.generateToken(user.get());
+        return new ResponseEntity<>(token, HttpStatus.OK);
     }
 
     @PostMapping("/core-service/register")

@@ -24,6 +24,7 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
+
         try {
             jwtDecoder.decode(authHeader.substring(7));
             return ResponseEntity.ok().build();

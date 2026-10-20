@@ -6,7 +6,7 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // 1. Array of exact paths you want to bypass
-  const excludedPaths = ['/', '/contact', '/test'];
+  const excludedPaths = ['/', '/contact', '/test','/login','/register','/logout'];
 
   // 2. If the current path is in the excluded list, skip middleware
   if (excludedPaths.includes(pathname)) {

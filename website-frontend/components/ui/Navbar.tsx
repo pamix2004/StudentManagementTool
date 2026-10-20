@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { TestRequestLinks } from "./TestRequestLinks";
+import { Suspense } from "react";
+import { cookies } from "next/headers";
+import { isTokenNotExpired } from "@/lib/jwt";
 
 const navLinks = [
   { href: "/tasks", label: "Kanban" },
@@ -10,6 +12,36 @@ const navLinks = [
   { href: "/test", label: "Test API" },
   { href: "/testForAuthenticatedUser", label: "Test Auth API" },
 ];
+
+/**
+ * Shows a greeting if the auth_token cookie holds a non-expired JWT.
+ * The token is not verified here - the gateway does that on API calls.
+ */
+async function UserStatus() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("auth_token")?.value;
+
+  if (token && isTokenNotExpired(token)) {
+    return <span className="text-slate-100">Hello!</span>;
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <Link
+        href="/login"
+        className="rounded-md bg-blue-600 px-3 py-1.5 text-slate-100 transition-colors duration-200 hover:bg-blue-500"
+      >
+        Log in
+      </Link>
+      <Link
+        href="/register"
+        className="rounded-md border border-slate-700 px-3 py-1.5 text-slate-100 transition-colors duration-200 hover:bg-slate-700"
+      >
+        Register
+      </Link>
+    </div>
+  );
+}
 
 export function Navbar() {
   return (
@@ -29,6 +61,13 @@ export function Navbar() {
               </Link>
             </li>
           ))}
+          <li>
+            {/* Reading cookies makes this part request-time, so with cacheComponents
+                it must be inside Suspense; the rest of the navbar stays static */}
+            <Suspense fallback={<span className="text-slate-400">…</span>}>
+              <UserStatus />
+            </Suspense>
+          </li>
         </ul>
       </nav>
     </header>
