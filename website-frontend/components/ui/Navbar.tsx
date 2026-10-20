@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { isTokenNotExpired } from "@/lib/jwt";
+import { logoutAction } from "@/app/logout/actions";
 
 const navLinks = [
   { href: "/tasks", label: "Kanban" },
@@ -22,7 +23,20 @@ async function UserStatus() {
   const token = cookieStore.get("auth_token")?.value;
 
   if (token && isTokenNotExpired(token)) {
-    return <span className="text-slate-100">Hello!</span>;
+    return (
+      <div className="flex items-center gap-3">
+        <span className="text-slate-100">Hello!</span>
+        {/* A plain form posting to a Server Action - works without client-side JavaScript */}
+        <form action={logoutAction}>
+          <button
+            type="submit"
+            className="rounded-md border border-slate-700 px-3 py-1.5 text-slate-100 transition-colors duration-200 hover:bg-slate-700"
+          >
+            Log out
+          </button>
+        </form>
+      </div>
+    );
   }
 
   return (
