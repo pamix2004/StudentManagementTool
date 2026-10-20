@@ -1,9 +1,8 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { login } from "@/lib/api/auth";
-import { decodeJwtPayload } from "@/lib/jwt";
+import { setAuthCookie } from "@/lib/authCookie";
 
 export type LoginState = {
   error: string | null;
@@ -28,18 +27,7 @@ export async function loginAction(_prevState: LoginState, formData: FormData): P
     return { error: result.message, email };
   }
 
-  // Make the cookie expire together with the token (exp is in seconds)
-  const exp = decodeJwtPayload(result.token)?.exp;
-  const maxAge = exp ? Math.max(0, exp - Math.floor(Date.now() / 1000)) : undefined;
-
-  const cookieStore = await cookies();
-  cookieStore.set("auth_token", result.token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge,
-  });
+  await setAuthCookie(result.token);
 
   // redirect() works by throwing, so it must stay outside any try/catch
   redirect("/");

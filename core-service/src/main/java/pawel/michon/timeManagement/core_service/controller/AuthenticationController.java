@@ -4,12 +4,11 @@ package pawel.michon.timeManagement.core_service.controller;
 import jakarta.ws.rs.core.SecurityContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.bcrypt.BCrypt;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.exception.InvalidPasswordException;
@@ -53,7 +52,7 @@ public class AuthenticationController {
         }
 
         //credentials are valid, generate a token valid for 1 hour with sub = user id and is_activated from the database
-        String token = jwtService.generateToken(user.get());
+        String token = jwtService.generateToken(user.get(),1);
         return new ResponseEntity<>(token, HttpStatus.OK);
     }
 
@@ -97,6 +96,23 @@ public class AuthenticationController {
             userRepository.save(newUser);
         }
         return new ResponseEntity<>(HttpStatus.OK);
+    }
+
+
+    /**
+     * This function refreshes token if and only if user has their account active, otherwise it returns
+     * */
+    @GetMapping("/core-service/refreshJwtToken")
+    public ResponseEntity<String> refreshJwtToken(@RequestHeader("x-user-id") String userId){
+
+        Optional<User> user = userRepository.findById(Integer.valueOf(userId));
+        if(user.isPresent()&&user.get().getVerified()){
+            String token = jwtService.generateToken(user.get(),1);
+            return new ResponseEntity<>(token, HttpStatus.OK);
+        }
+
+
+        return new ResponseEntity<>("User wants to refresh token, but only verified users can do that, they are NOT verified", HttpStatus.FORBIDDEN);
     }
 
 }

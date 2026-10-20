@@ -45,6 +45,54 @@ export async function login(email: string, password: string): Promise<LoginResul
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
+export type RefreshTokenResult =
+  | { ok: true; token: string }
+  | { ok: false; reason: "unauthorized" | "not-activated" | "error"; message: string };
+
+/**
+ * Asks GET /core-service/refreshJwtToken for a new token. The gateway only
+ * allows this endpoint for tokens with is_activated = false; the backend then
+ * checks the database and issues a new token if the account has been activated
+ * in the meantime (e.g. from the Android app).
+ *
+ * Backend responses:
+ * - 200 -> new JWT as the plain text body
+ * - 401 -> token missing or expired
+ * - 403 -> account still not activated
+ *
+ * Does not use fetchApi on purpose: fetchApi turns 403 into forbidden(), but
+ * here 403 is an expected answer that the caller has to handle.
+ */
+export async function refreshJwtToken(token: string): Promise<RefreshTokenResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/core-service/refreshJwtToken`, {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    return { ok: false, reason: "error", message: "Could not reach the server. Is it running?" };
+  }
+
+  if (response.ok) {
+    const newToken = (await response.text()).trim();
+    if (!newToken) {
+      return { ok: false, reason: "error", message: "The server did not return a new token." };
+    }
+    return { ok: true, token: newToken };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, reason: "unauthorized", message: "Your session has expired." };
+  }
+
+  if (response.status === 403) {
+    return { ok: false, reason: "not-activated", message: "Your account is not activated." };
+  }
+
+  return { ok: false, reason: "error", message: "Something went wrong on the server. Please try again later." };
+}
+
 export type RegisterResult =
   | { ok: true }
   | { ok: false; message: string };

@@ -7,7 +7,8 @@ import { forbidden, redirect } from "next/navigation";
  * header is sent, so the request reaches the gateway as anonymous.
  *
  * - 401 -> redirects to /login
- * - 403 -> renders app/forbidden.tsx (account not activated)
+ * - 403 -> renders app/forbidden.tsx (account not activated), which first
+ *          tries to refresh the token in case it was activated elsewhere
  *
  * Both redirect() and forbidden() work by throwing, so callers must await
  * fetchApi and must not wrap it in a try/catch that swallows the error.

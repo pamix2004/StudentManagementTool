@@ -61,8 +61,9 @@ public class CustomSecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // 2. Allow anyone to access public routes (including /logout)
                         .requestMatchers(PUBLIC_URLS).permitAll()
-                        .requestMatchers("/core-service/activateAccount").hasAuthority(ACCOUNT_INACTIVE)
+                        .requestMatchers("/core-service/refreshJwtToken").authenticated()
                         .anyRequest().hasAuthority(ACCOUNT_ACTIVE)
+
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
                         // 3. Skip JWT parsing on public URLs so invalid/expired tokens don't trigger 401

@@ -21,7 +21,10 @@ public class JwtService {
 
     private static final long ONE_HOUR_IN_MS = 3600_000L; // 60 * 60 * 1000
 
-    public String generateToken(User user) {
+    /**
+     * @hours specifies when token expires, counting from now
+     * */
+    public String generateToken(User user,int hours) {
         SecretKey key = Keys.hmacShaKeyFor(secretKey.getBytes(StandardCharsets.UTF_8));
 
         long nowMillis = System.currentTimeMillis();
