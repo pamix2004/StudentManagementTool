@@ -62,7 +62,7 @@ export function Navbar() {
     <header className="border-b border-slate-700 bg-slate-800">
       <nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
         <Link href="/" className="text-lg font-semibold text-slate-100">
-          StudyFlow
+          Praca Inż
         </Link>
         <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-400">
           {navLinks.map((link) => (
