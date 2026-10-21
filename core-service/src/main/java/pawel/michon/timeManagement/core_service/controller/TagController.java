@@ -35,8 +35,7 @@ public class TagController {
         this.tagMapper = tagMapper;
     }
 
-
-    @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping()
     public ResponseEntity<List<TagDto>> getTags(@RequestHeader("x-user-id") Integer userId) {
         List<Tag> tags = tagService.getTagsForUser(userId);
         List<TagDto> listTagDto = tags.stream().map(tag->tagMapper.toDto(tag)).toList();
