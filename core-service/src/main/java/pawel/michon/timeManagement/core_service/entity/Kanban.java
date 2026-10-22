@@ -1,10 +1,13 @@
 package pawel.michon.timeManagement.core_service.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.*;
 
 @Entity
-@Data
+@Getter
+@Setter
+@AllArgsConstructor
+@NoArgsConstructor
 @Table(name="kanban_boards")
 public class Kanban {
     @Id

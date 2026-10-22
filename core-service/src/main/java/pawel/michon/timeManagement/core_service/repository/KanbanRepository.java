@@ -13,4 +13,13 @@ public interface KanbanRepository extends JpaRepository<Kanban,Integer> {
     public Optional<Kanban> findById(int id);
     List<Kanban> findByUserId(Long userId);
     List<Kanban> findByUser(User user);
+
+    Optional<Kanban> findByUserAndTitle(User user, String title);
+
+    boolean existsByUserAndTitle(User user, String title);
+
+    boolean existsByIdAndUser(int id, User user);
+    Optional<Kanban> findByIdAndUser(int id, User user);
+
+    boolean existsByUserAndTitleAndIdNot(User user, String title, int id);
 }
