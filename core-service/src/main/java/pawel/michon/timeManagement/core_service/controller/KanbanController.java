@@ -24,6 +24,7 @@ public class KanbanController {
     KanbanMapper kanbanMapper;
 
 
+
     @GetMapping(produces =  MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<KanbanDto>> getKanban(@RequestHeader("x-user-id") Integer userId){
         List<Kanban> listOfKanbanBoards =  kanbanService.getKanbanBoards(userId);
@@ -34,10 +35,18 @@ public class KanbanController {
         return new ResponseEntity<>(kanbanDtoList, HttpStatus.OK);
     }
 
+    @GetMapping("/{kanbanBoard}")
+    public ResponseEntity<KanbanDto> getSingleKanbanBoardData(@RequestHeader("x-user-id") Integer userId,@PathVariable("kanbanBoard") Integer kanbanBoard){
+        System.out.println("/kanbanBoard");
+        Kanban kanban = kanbanService.getSingleKanbanBoard(userId,kanbanBoard);
+        KanbanDto kanbanDto = kanbanMapper.kanbanToDto(kanban);
+        return new ResponseEntity<>(kanbanDto,HttpStatus.OK);
+    }
+
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> addKanbanBoard(@RequestHeader("x-user-id") Integer userId,@RequestBody AddKanbanDto kanbanDto) {
         kanbanService.addKanbanBoard(userId,kanbanDto);
-        return new ResponseEntity<>("Tag created", HttpStatus.CREATED);
+        return new ResponseEntity<>("Added kanban board", HttpStatus.CREATED);
     }
 
     @DeleteMapping("/{id}")
@@ -55,6 +64,8 @@ public class KanbanController {
         //it returns 204, as we don't really need any body
         return ResponseEntity.noContent().build();
     }
+
+
 
 
 

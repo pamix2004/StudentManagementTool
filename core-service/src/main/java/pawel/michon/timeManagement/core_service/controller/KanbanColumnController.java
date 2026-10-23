@@ -1,0 +1,37 @@
+package pawel.michon.timeManagement.core_service.controller;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import pawel.michon.timeManagement.core_service.dto.AddKanbanColumnDto;
+import pawel.michon.timeManagement.core_service.dto.KanbanColumnDisplayDto;
+import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
+import pawel.michon.timeManagement.core_service.mapper.KanbanColumnMapper;
+import pawel.michon.timeManagement.core_service.service.KanbanColumnService;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/core-service/kanbanColumn")
+public class KanbanColumnController {
+
+    @Autowired
+    KanbanColumnService kanbanColumnService;
+
+    @Autowired
+    KanbanColumnMapper kanbanColumnMapper;
+
+    @GetMapping("/table/{kanbanBoardId}")
+    public ResponseEntity<String> getKanbanColumns(@RequestHeader("x-user-id") Integer userId,@PathVariable("kanbanBoardId")Integer kanbanBoardId){
+        List<KanbanColumn> listOfColumns =  kanbanColumnService.getKanbanColumnData(userId,kanbanBoardId);
+        return new ResponseEntity<>(listOfColumns.toString(),HttpStatus.OK);
+    }
+
+    @PostMapping()
+    public ResponseEntity<KanbanColumnDisplayDto> addKanbanColumn(@RequestHeader("x-user-id") Integer userId, @RequestBody AddKanbanColumnDto columnDto){
+        KanbanColumn column = kanbanColumnService.addKanbanColumn(userId,columnDto);
+        KanbanColumnDisplayDto columnDtoResponse =  kanbanColumnMapper.KanbanToDto(column);
+        return new ResponseEntity<>(columnDtoResponse, HttpStatus.CREATED);
+    }
+}

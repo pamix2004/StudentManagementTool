@@ -26,6 +26,11 @@ public class KanbanService {
         return kanbanRepository.findByUser(user);
     }
 
+    public Kanban getSingleKanbanBoard(int userId, int kanbanBoard){
+        User user =  userUtility.getUserOrThrow(userId);
+        return kanbanRepository.findById(kanbanBoard).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND, "Cannot fetch data for given kanban board"));
+    }
+
     @Transactional
     public Kanban addKanbanBoard(Integer userId, AddKanbanDto kanbanDto) {
         if (kanbanDto == null ||!isTitleValid(kanbanDto.title())) {
@@ -73,7 +78,7 @@ public class KanbanService {
 
         //If user tries to edit kanban they don't possess we should throw an error
         Kanban kanban = kanbanRepository.findByIdAndUser(kanbanId, user)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "You don't have access to the kanban board that you want to edit"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "You don't have access to the kanban board that you want to edit"));
 
         //If we try to assign the title that already exists for a given user, we should throw an error
         if (kanbanRepository.existsByUserAndTitleAndIdNot(user, title, kanbanId))
@@ -94,6 +99,8 @@ public class KanbanService {
         String trimmed = title.trim();
         return !trimmed.isEmpty() && trimmed.length() <= MAX_TITLE_LENGTH;
     }
+
+
 
 
 

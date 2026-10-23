@@ -18,7 +18,7 @@ public class KanbanColumn {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "kanban_board_id",nullable = false)
-    Kanban kanban;
+    private Kanban kanban;
 
     @Column(name = "position",nullable = false)
     private Byte position;
