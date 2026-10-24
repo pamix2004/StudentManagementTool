@@ -1,14 +1,12 @@
 "use client";
 
-// Client Component because useActionState keeps the error/success message and
-// the pending state between submissions.
 import { useActionState } from "react";
 import { registerAction, type RegisterState } from "@/app/register/actions";
 
 const initialState: RegisterState = { error: null, success: false, email: "" };
 
 const inputClass =
-  "w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 transition-colors duration-200 focus:border-blue-500 focus:outline-none";
+  "w-full rounded-md border border-peach bg-cream px-3 py-2 text-stone-800 transition-colors duration-200 focus:border-accent focus:outline-none";
 
 export function RegisterForm() {
   const [state, formAction, pending] = useActionState(registerAction, initialState);
@@ -17,7 +15,7 @@ export function RegisterForm() {
     return (
       <p
         role="status"
-        className="rounded-md border border-green-500/40 bg-green-500/10 px-3 py-2 text-sm text-green-300"
+        className="rounded-md border border-green-500/40 bg-green-500/10 px-3 py-2 text-sm text-green-700"
       >
         Account created for <span className="font-medium">{state.email}</span>. Please activate it
         using the link sent to your email address, then log in.
@@ -30,14 +28,14 @@ export function RegisterForm() {
       {state.error && (
         <p
           role="alert"
-          className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+          className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-700"
         >
           {state.error}
         </p>
       )}
 
       <div>
-        <label htmlFor="email" className="mb-1 block text-sm text-slate-400">
+        <label htmlFor="email" className="mb-1 block text-sm text-stone-600">
           Email
         </label>
         <input
@@ -52,7 +50,7 @@ export function RegisterForm() {
       </div>
 
       <div>
-        <label htmlFor="password" className="mb-1 block text-sm text-slate-400">
+        <label htmlFor="password" className="mb-1 block text-sm text-stone-600">
           Password
         </label>
         <input
@@ -66,7 +64,7 @@ export function RegisterForm() {
       </div>
 
       <div>
-        <label htmlFor="confirmPassword" className="mb-1 block text-sm text-slate-400">
+        <label htmlFor="confirmPassword" className="mb-1 block text-sm text-stone-600">
           Confirm password
         </label>
         <input
@@ -82,7 +80,7 @@ export function RegisterForm() {
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-md bg-blue-600 px-4 py-2 font-medium text-slate-100 transition-colors duration-200 hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+        className="w-full rounded-md bg-accent px-4 py-2 font-medium text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
       >
         {pending ? "Creating account..." : "Register"}
       </button>

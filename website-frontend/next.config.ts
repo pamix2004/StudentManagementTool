@@ -1,10 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   experimental: {
     agentFeedback: true,
-    authInterrupts: true, // enables forbidden() / app/forbidden.tsx
+    authInterrupts: true,
   },
   cacheComponents: true,
   partialPrefetching: true,

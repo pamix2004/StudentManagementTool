@@ -1,10 +1,11 @@
 import { Suspense } from "react";
-import { unstable_rethrow } from "next/navigation";
+import { unstable_rethrow} from "next/navigation";
 import { fetchApi } from "@/lib/apiClient";
+import Link from 'next/link'
+
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
-// Mirrors TagDto and KanbanDto from core-service
 type Tag = { id: number; name: string };
 type KanbanBoard = { id: number; title: string };
 
@@ -19,17 +20,16 @@ async function Tags() {
       error = `Could not load tags (status ${res.status}).`;
     }
   } catch (err) {
-    // lets the 401 redirect / 403 forbidden from fetchApi through
     unstable_rethrow(err);
     error = "Could not load tags. Is the server running?";
   }
 
   if (error) {
-    return <p className="text-red-400">{error}</p>;
+    return <p className="text-red-700">{error}</p>;
   }
 
   if (tags.length === 0) {
-    return <p className="text-slate-400">No tags yet.</p>;
+    return <p className="text-stone-600">No tags yet.</p>;
   }
 
   return (
@@ -52,23 +52,27 @@ async function KanbanBoards() {
       error = `Could not load kanban boards (status ${res.status}).`;
     }
   } catch (err) {
-    // lets the 401 redirect / 403 forbidden from fetchApi through
     unstable_rethrow(err);
     error = "Could not load kanban boards. Is the server running?";
   }
 
   if (error) {
-    return <p className="text-red-400">{error}</p>;
+    return <p className="text-red-700">{error}</p>;
   }
 
   if (boards.length === 0) {
-    return <p className="text-slate-400">No kanban boards yet.</p>;
+    return <p className="text-stone-600">No kanban boards yet.</p>;
   }
 
   return (
     <ul className="list-disc pl-5">
       {boards.map((board) => (
-        <li key={board.id}>{board.title}</li>
+        <li key={board.id}>
+          <Link href={`/kanban-module/${board.id}`}>
+          Link
+          </Link>
+          {board.id} {board.title}
+        </li>
       ))}
     </ul>
   );
@@ -81,15 +85,14 @@ export default function KanbanModulePage() {
 
       <section>
         <h2 className="text-lg font-medium mb-2">Tags</h2>
-        {/* fetchApi reads cookies, so with cacheComponents it must be inside Suspense */}
-        <Suspense fallback={<p className="text-slate-400">Loading...</p>}>
+        <Suspense fallback={<p className="text-stone-600">Loading...</p>}>
           <Tags />
         </Suspense>
       </section>
 
       <section>
         <h2 className="text-lg font-medium mb-2">Kanban boards</h2>
-        <Suspense fallback={<p className="text-slate-400">Loading...</p>}>
+        <Suspense fallback={<p className="text-stone-600">Loading...</p>}>
           <KanbanBoards />
         </Suspense>
       </section>

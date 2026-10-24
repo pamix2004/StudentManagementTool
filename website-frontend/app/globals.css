@@ -4,3 +4,11 @@
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
+
+@theme {
+  --color-cream: #fffaf3;
+  --color-sand: #fff2db;
+  --color-peach: #ffe5bf;
+  --color-accent: #f62440;
+  --color-accent-hover: #d91a33;
+}
