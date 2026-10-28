@@ -17,6 +17,10 @@ public class Note {
     private String body;
     @Column(name = "position")
     private String position;
+    @Column(name="title")
+    private String title;
+
+
 
     @JoinColumn(name = "user_id")
     @ManyToOne(fetch = FetchType.LAZY)

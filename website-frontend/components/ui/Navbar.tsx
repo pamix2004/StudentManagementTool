@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { isTokenNotExpired } from "@/lib/jwt";
-import { logoutAction } from "@/app/logout/actions";
 
 const navLinks = [
   { href: "/tasks", label: "Kanban" },
@@ -22,7 +21,8 @@ async function UserStatus() {
     return (
       <div className="flex items-center gap-3">
         <span className="text-stone-800">Hello!</span>
-        <form action={logoutAction}>
+        {/* Plain form POST (no Server Action) so logout triggers a full page load, see app/logout/route.ts. */}
+        <form method="post" action="/logout">
           <button
             type="submit"
             className="rounded-md border border-peach px-3 py-1.5 text-stone-800 transition-colors duration-200 hover:bg-peach"

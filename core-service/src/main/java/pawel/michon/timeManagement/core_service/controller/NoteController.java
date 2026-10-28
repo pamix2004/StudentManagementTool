@@ -7,6 +7,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import pawel.michon.timeManagement.core_service.dto.CreateNoteDto;
 import pawel.michon.timeManagement.core_service.dto.NoteDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateNoteBodyDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateNotePositionDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateNoteTitleDto;
 import pawel.michon.timeManagement.core_service.entity.Note;
 import pawel.michon.timeManagement.core_service.mapper.NoteMapper;
 import pawel.michon.timeManagement.core_service.service.NoteService;
@@ -33,5 +36,27 @@ public class NoteController {
         Note note = noteService.createNote(userId,createNoteDto);
 
         return new ResponseEntity<>(noteMapper.toDto(note), HttpStatus.CREATED);
+    }
+
+    @PatchMapping("/{noteId}/position")
+    public ResponseEntity<NoteDto> updateNotePosition(@RequestHeader("x-user-id") Integer userId, @PathVariable("noteId") Long noteId, @RequestBody UpdateNotePositionDto positionDto){
+        System.out.println("changing position of note was triggered");
+        Note note = noteService.updateNotePosition(userId, noteId, positionDto);
+
+        return new ResponseEntity<>(noteMapper.toDto(note), HttpStatus.OK);
+    }
+
+    @PatchMapping("/{noteId}/title")
+    public ResponseEntity<NoteDto> updateNoteTitle(@RequestHeader("x-user-id") Integer userId, @PathVariable("noteId") Long noteId, @RequestBody UpdateNoteTitleDto titleDto){
+        Note note = noteService.updateNoteTitle(userId, noteId, titleDto);
+
+        return new ResponseEntity<>(noteMapper.toDto(note), HttpStatus.OK);
+    }
+
+    @PatchMapping("/{noteId}/body")
+    public ResponseEntity<NoteDto> updateNoteBody(@RequestHeader("x-user-id") Integer userId, @PathVariable("noteId") Long noteId, @RequestBody UpdateNoteBodyDto bodyDto){
+        Note note = noteService.updateNoteBody(userId, noteId, bodyDto);
+
+        return new ResponseEntity<>(noteMapper.toDto(note), HttpStatus.OK);
     }
 }

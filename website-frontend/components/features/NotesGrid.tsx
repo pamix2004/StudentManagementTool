@@ -1,6 +1,6 @@
 "use client";
 
-import { SubmitEvent, useState, useTransition } from "react";
+import { KeyboardEvent, SubmitEvent, useRef, useState, useTransition } from "react";
 import {
   DndContext,
   DragEndEvent,
@@ -20,7 +20,12 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { generateKeyBetween } from "fractional-indexing";
 import type { Note } from "@/lib/types";
-import { createNoteAction } from "@/app/notes/actions";
+import {
+  createNoteAction,
+  updateNoteBodyAction,
+  updateNotePositionAction,
+  updateNoteTitleAction,
+} from "@/app/notes/actions";
 
 // Fractional index keys must be compared by code point, localeCompare would break the order.
 function byPosition(a: Note, b: Note) {
@@ -29,10 +34,85 @@ function byPosition(a: Note, b: Note) {
   return 0;
 }
 
-function SortableNote({ note }: { note: Note }) {
+type NoteTextChanges = { title?: string; body?: string };
+
+function SortableNote({
+  note,
+  onTextChange,
+}: {
+  note: Note;
+  onTextChange: (noteId: number, changes: NoteTextChanges) => void;
+}) {
+  const [editing, setEditing] = useState<"title" | "body" | null>(null);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  // Escape blurs the field too, so this tells handleBlur not to save.
+  const cancelledRef = useRef(false);
+
+  // Dragging is turned off while editing, otherwise selecting text with the mouse
+  // or pressing Space in the input would start moving the card.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: note.id,
+    disabled: editing !== null,
   });
+
+  function startEditing(field: "title" | "body") {
+    setEditing(field);
+    setDraft(note[field]);
+    setError(null);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
+    if (event.key === "Escape") {
+      cancelledRef.current = true;
+      event.currentTarget.blur();
+    }
+    // Enter saves the title. In the body Enter adds a new line, so Ctrl/Cmd+Enter saves instead.
+    if (event.key === "Enter" && (editing === "title" || event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      event.currentTarget.blur();
+    }
+  }
+
+  // Saving happens on blur, so clicking outside the field also saves it.
+  async function handleBlur() {
+    const field = editing;
+    if (!field) return;
+
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      setEditing(null);
+      return;
+    }
+
+    const oldValue = note[field];
+    const newValue = draft.trim();
+    if (newValue === oldValue) {
+      setEditing(null);
+      return;
+    }
+    if (!newValue) {
+      setError(field === "title" ? "The note needs a title." : "The note cannot be empty.");
+      setEditing(null);
+      return;
+    }
+
+    // Show the new text right away and save it in the background.
+    setEditing(null);
+    onTextChange(note.id, { [field]: newValue });
+
+    const result =
+      field === "title"
+        ? await updateNoteTitleAction(note.id, newValue)
+        : await updateNoteBodyAction(note.id, newValue);
+    if (!result.ok) {
+      setError(`${result.message} The previous text was restored.`);
+      onTextChange(note.id, { [field]: oldValue });
+    }
+  }
+
+  const fieldClass =
+    "w-full rounded border border-accent bg-cream px-2 py-1 text-sm text-stone-800 focus:outline-none";
 
   return (
     <div
@@ -44,21 +124,67 @@ function SortableNote({ note }: { note: Note }) {
         isDragging ? "relative z-10 border-accent shadow-md" : "border-peach hover:shadow-sm"
       }`}
     >
-      <div className="mb-2 flex justify-end">
+      {error && (
+        <p role="alert" className="mb-2 rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs text-red-700">
+          {error}
+        </p>
+      )}
+      <div className="mb-2 flex items-start justify-between gap-2">
+        {editing === "title" ? (
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onBlur={handleBlur}
+            autoFocus
+            aria-label="Note title"
+            className={`${fieldClass} font-semibold`}
+          />
+        ) : (
+          <h2
+            onClick={() => startEditing("title")}
+            title="Click to edit"
+            className="min-w-0 cursor-text wrap-break-word rounded px-1 -mx-1 text-sm font-semibold text-stone-800 transition-colors duration-200 hover:bg-cream"
+          >
+            {note.title}
+          </h2>
+        )}
         <span className="shrink-0 rounded border border-peach bg-cream px-1.5 py-0.5 font-mono text-xs text-stone-600">
           {note.position}
         </span>
       </div>
-      <p className="whitespace-pre-line text-sm text-stone-800">{note.body}</p>
+      {editing === "body" ? (
+        <textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onBlur={handleBlur}
+          autoFocus
+          rows={4}
+          aria-label="Note text"
+          className={`${fieldClass} resize-y`}
+        />
+      ) : (
+        <p
+          onClick={() => startEditing("body")}
+          title="Click to edit"
+          className="cursor-text whitespace-pre-line rounded px-1 -mx-1 text-sm text-stone-800 transition-colors duration-200 hover:bg-cream"
+        >
+          {note.body}
+        </p>
+      )}
     </div>
   );
 }
 
 export default function NotesGrid({ notes }: { notes: Note[] }) {
   const [orderedNotes, setOrderedNotes] = useState(() => [...notes].sort(byPosition));
+  const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [isAdding, startAdding] = useTransition();
+  const [orderError, setOrderError] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -69,35 +195,57 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
-    setOrderedNotes((current) => {
-      const oldIndex = current.findIndex((n) => n.id === active.id);
-      const newIndex = current.findIndex((n) => n.id === over.id);
-      const moved = arrayMove(current, oldIndex, newIndex);
+    const oldIndex = orderedNotes.findIndex((n) => n.id === active.id);
+    const newIndex = orderedNotes.findIndex((n) => n.id === over.id);
+    const moved = arrayMove(orderedNotes, oldIndex, newIndex);
 
-      // Only the dragged note gets a new key, placed between its new neighbours.
-      const before = moved[newIndex - 1]?.position ?? null;
-      const after = moved[newIndex + 1]?.position ?? null;
-      moved[newIndex] = { ...moved[newIndex], position: generateKeyBetween(before, after) };
+    // Only the dragged note gets a new key, placed between its new neighbours.
+    const dragged = moved[newIndex];
+    const before = moved[newIndex - 1]?.position ?? null;
+    const after = moved[newIndex + 1]?.position ?? null;
+    const newPosition = generateKeyBetween(before, after);
+    moved[newIndex] = { ...dragged, position: newPosition };
 
-      return moved;
-    });
+    // Show the new order right away and save it in the background.
+    setOrderedNotes(moved);
+    setOrderError(null);
+    saveNotePosition(dragged.id, dragged.position, newPosition);
+  }
+
+  async function saveNotePosition(noteId: number, oldPosition: string, newPosition: string) {
+    const result = await updateNotePositionAction(noteId, newPosition);
+    if (result.ok) return;
+
+    setOrderError(result.message);
+    // Move the note back, unless it has been dragged again while this request was running.
+    setOrderedNotes((current) =>
+      current
+        .map((n) => (n.id === noteId && n.position === newPosition ? { ...n, position: oldPosition } : n))
+        .sort(byPosition),
+    );
+  }
+
+  // Only title/body are merged, so a position changed by a drag in the meantime is kept.
+  function handleTextChange(noteId: number, changes: NoteTextChanges) {
+    setOrderedNotes((current) => current.map((n) => (n.id === noteId ? { ...n, ...changes } : n)));
   }
 
   function handleAdd(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!body.trim()) return;
+    if (!title.trim() || !body.trim()) return;
 
     // New notes go to the top, so their key is placed before the current first note.
     const position = generateKeyBetween(null, orderedNotes[0]?.position ?? null);
 
     startAdding(async () => {
-      const result = await createNoteAction(body, position);
+      const result = await createNoteAction(title, body, position);
       if (!result.ok) {
         setAddError(result.message);
         return;
       }
       // Use the note returned by the backend, so it has the real database id.
       setOrderedNotes((current) => [result.note, ...current]);
+      setTitle("");
       setBody("");
       setAddError(null);
     });
@@ -114,6 +262,13 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
             {addError}
           </p>
         )}
+        <input
+          type="text"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Title"
+          className="rounded border border-peach bg-cream px-2 py-1.5 text-sm text-stone-800 placeholder:text-stone-500 focus:border-accent focus:outline-none transition-colors duration-200"
+        />
         <textarea
           value={body}
           onChange={(e) => setBody(e.target.value)}
@@ -123,18 +278,23 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
         />
         <button
           type="submit"
-          disabled={!body.trim() || isAdding}
+          disabled={!title.trim() || !body.trim() || isAdding}
           className="self-end rounded-md bg-accent px-3 py-1.5 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isAdding ? "Adding..." : "Add note"}
         </button>
       </form>
+      {orderError && (
+        <p role="alert" className="mb-3 rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
+          {orderError} The note was moved back to its previous place.
+        </p>
+      )}
       {orderedNotes.length === 0 && <p className="text-center text-stone-500">No notes yet.</p>}
       <DndContext id="notes-grid" sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={orderedNotes.map((n) => n.id)} strategy={rectSortingStrategy}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
             {orderedNotes.map((note) => (
-              <SortableNote key={note.id} note={note} />
+              <SortableNote key={note.id} note={note} onTextChange={handleTextChange} />
             ))}
           </div>
         </SortableContext>
