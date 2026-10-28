@@ -6,17 +6,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanColumnDto;
-import pawel.michon.timeManagement.core_service.dto.AddKanbanDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnPositionDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
 import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.repository.KanbanColumnRepository;
 import pawel.michon.timeManagement.core_service.repository.KanbanRepository;
+import pawel.michon.timeManagement.core_service.util.FractionalIndexUtils;
 import pawel.michon.timeManagement.core_service.util.KanbanUtility;
 import pawel.michon.timeManagement.core_service.util.UserUtility;
 
 import java.util.List;
-import java.util.Optional;
 
 @Service
 public class KanbanColumnService {
@@ -69,34 +69,23 @@ public class KanbanColumnService {
         if((columnDto.wipLimit() !=null) && (columnDto.wipLimit()<1 || columnDto.wipLimit()>25))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "WIP can only be between 1 and 25 ");
 
+        checkPositionIsValid(columnDto.position());
+
         //We need to check if given kanban_board id is user's property, if user is not the owner of the kanban_board we should throw an error
         Kanban kanban = kanbanUtility.getOwnedKanbanOrThrow(columnDto.kanbanBoardId(),user);
 
-        Optional<KanbanColumn> lastKanbanColumn = kanbanColumnRepository.findFirstByKanbanIdOrderByPositionDesc(kanban.getId());
+        if(kanbanColumnRepository.countByKanban(kanban) >= MAX_COLUMNS)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot have more than " + MAX_COLUMNS + " columns");
 
-        //If the board has no columns yet, we treat the last position as 0, so the new column gets position 1
-        int lastColumn = 0;
-        if(lastKanbanColumn.isPresent()){
-            lastColumn = lastKanbanColumn.get().getPosition();
-        }
-
-        if(lastColumn>=10)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot have more than 10 columns");
-
-
-
-
-
-
-
-
+        if(kanbanColumnRepository.existsByKanbanAndPosition(kanban, columnDto.position()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another column on this board already has this position");
 
         String newTitle = columnDto.title().trim();
 
         KanbanColumn kanbanColumn = new KanbanColumn();
         kanbanColumn.setTitle(newTitle);
         kanbanColumn.setKanban(kanban);
-        kanbanColumn.setPosition((byte) (lastColumn+1));
+        kanbanColumn.setPosition(columnDto.position());
         kanbanColumn.setWipLimit(columnDto.wipLimit());
 
         return kanbanColumnRepository.save(kanbanColumn);
@@ -104,10 +93,40 @@ public class KanbanColumnService {
 
     }
 
+    /**
+     * Moves a single column to a new position. The client calculates the key between its new neighbours,
+     * here we only check that the key is well-formed and not used by another column of the same board.
+     * */
+    @Transactional
+    public KanbanColumn updateKanbanColumnPosition(Integer userId, Long columnId, UpdateKanbanColumnPositionDto positionDto){
+        User user = userUtility.getUserOrThrow(userId);
+
+        //The same 404 for a missing column and someone else's column, so nobody can probe ids of other users
+        KanbanColumn column = kanbanColumnRepository.findByIdAndKanbanUser(columnId, user).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Kanban column not found or you don't have access to it"));
+
+        checkPositionIsValid(positionDto.position());
+
+        if(kanbanColumnRepository.existsByKanbanAndPositionAndIdNot(column.getKanban(), positionDto.position(), columnId))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another column on this board already has this position");
+
+        column.setPosition(positionDto.position());
+        return kanbanColumnRepository.save(column);
+    }
 
 
+    private static final int MAX_COLUMNS = 5;
+
+    //Same as the varchar(255) size of the position column
+    private static final int MAX_POSITION_LENGTH = 255;
 
     private static final int MAX_TITLE_LENGTH = 255;
+
+    private void checkPositionIsValid(String position){
+        if(position == null || position.length() > MAX_POSITION_LENGTH || !FractionalIndexUtils.isValidFractionalIndex(position)){
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid column position");
+        }
+    }
 
 
     // A title is valid if it is not null, not blank, and at most 255 characters after trimming

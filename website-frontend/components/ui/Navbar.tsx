@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { isTokenNotExpired } from "@/lib/jwt";
 
 const navLinks = [
-  { href: "/tasks", label: "Kanban" },
+  { href: "/kanban-module", label: "Kanban" },
   { href: "/pomodoro", label: "Pomodoro" },
   { href: "/notes", label: "Notes" },
   { href: "/flashcards", label: "Flashcards" },

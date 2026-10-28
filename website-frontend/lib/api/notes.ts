@@ -1,5 +1,5 @@
 import { unstable_rethrow } from "next/navigation";
-import { fetchApi } from "@/lib/apiClient";
+import { fetchApi, readErrorMessage } from "@/lib/apiClient";
 import type { Note } from "@/lib/types";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
@@ -145,17 +145,4 @@ async function patchNoteText(noteId: number, field: "title" | "body", value: str
   }
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
-}
-
-// Spring Boot error responses are JSON like { "status": 400, "message": "..." }.
-async function readErrorMessage(response: Response, fallback: string): Promise<string> {
-  try {
-    const data = await response.json();
-    if (typeof data.message === "string" && data.message.trim()) {
-      return data.message;
-    }
-  } catch {
-    // Body was empty or not JSON.
-  }
-  return fallback;
 }

@@ -25,3 +25,16 @@ export async function fetchApi(apiPath: string, init: RequestInit = {}): Promise
 
     return response;
 }
+
+// Spring Boot error responses are JSON like { "status": 400, "message": "..." }.
+export async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+    try {
+        const data = await response.json();
+        if (typeof data.message === "string" && data.message.trim()) {
+            return data.message;
+        }
+    } catch {
+        // Body was empty or not JSON.
+    }
+    return fallback;
+}

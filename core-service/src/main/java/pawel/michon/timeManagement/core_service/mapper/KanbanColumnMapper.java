@@ -8,7 +8,7 @@ import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
 @Component
 public class KanbanColumnMapper {
     public KanbanColumnDisplayDto KanbanToDto(KanbanColumn column){
-        KanbanColumnDisplayDto dto = new KanbanColumnDisplayDto(column.getId(), column.getTitle(), column.getWipLimit());
+        KanbanColumnDisplayDto dto = new KanbanColumnDisplayDto(column.getId(), column.getTitle(), column.getWipLimit(), column.getPosition());
         return dto;
     }
 }

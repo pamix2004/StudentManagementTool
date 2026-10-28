@@ -20,8 +20,8 @@ public class KanbanColumn {
     @JoinColumn(name = "kanban_board_id",nullable = false)
     private Kanban kanban;
 
-    @Column(name = "position",nullable = false)
-    private Byte position;
+    @Column(name = "position",length = 255,nullable = false)
+    private String position;
 
     @Column(name = "wip_limit",nullable = true)
     private Byte wipLimit;

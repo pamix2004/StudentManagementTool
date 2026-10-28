@@ -12,3 +12,9 @@
   --color-accent: #f62440;
   --color-accent-hover: #d91a33;
 }
+
+/* Used by the tags sidebar when it is shown again. */
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

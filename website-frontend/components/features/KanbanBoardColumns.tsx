@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { SubmitEvent, useState, useTransition } from "react";
 import {
   DndContext,
   DragEndEvent,
@@ -18,14 +18,21 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { generateKeyBetween } from "fractional-indexing";
+import type { KanbanColumn } from "@/lib/types";
+import { createKanbanColumnAction, updateKanbanColumnPositionAction } from "@/app/kanban-module/[kanbanId]/actions";
 
-export type KanbanColumnData = {
-  id: number;
-  title: string;
-  wipLimit: number | null;
-};
+// Same limit as the backend, used here only to hide the form. The backend still checks it.
+const MAX_COLUMNS = 5;
 
-function SortableColumn({ column }: { column: KanbanColumnData }) {
+// Fractional index keys must be compared by code point, localeCompare would break the order.
+function byPosition(a: KanbanColumn, b: KanbanColumn) {
+  if (a.position < b.position) return -1;
+  if (a.position > b.position) return 1;
+  return 0;
+}
+
+function SortableColumn({ column }: { column: KanbanColumn }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: column.id,
   });
@@ -53,8 +60,20 @@ function SortableColumn({ column }: { column: KanbanColumnData }) {
   );
 }
 
-export default function KanbanBoardColumns({ columns }: { columns: KanbanColumnData[] }) {
-  const [orderedColumns, setOrderedColumns] = useState(columns);
+export default function KanbanBoardColumns({
+  kanbanBoardId,
+  columns,
+}: {
+  kanbanBoardId: number;
+  columns: KanbanColumn[];
+}) {
+  // The backend returns columns in database order, so they are sorted by position here.
+  const [orderedColumns, setOrderedColumns] = useState(() => [...columns].sort(byPosition));
+  const [title, setTitle] = useState("");
+  const [wipLimit, setWipLimit] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const [isAdding, startAdding] = useTransition();
+  const [orderError, setOrderError] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -65,22 +84,117 @@ export default function KanbanBoardColumns({ columns }: { columns: KanbanColumnD
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
-    setOrderedColumns((current) => {
-      const oldIndex = current.findIndex((c) => c.id === active.id);
-      const newIndex = current.findIndex((c) => c.id === over.id);
-      return arrayMove(current, oldIndex, newIndex);
+    const oldIndex = orderedColumns.findIndex((c) => c.id === active.id);
+    const newIndex = orderedColumns.findIndex((c) => c.id === over.id);
+    const moved = arrayMove(orderedColumns, oldIndex, newIndex);
+
+    // Only the dragged column gets a new key, placed between its new neighbours.
+    const dragged = moved[newIndex];
+    const before = moved[newIndex - 1]?.position ?? null;
+    const after = moved[newIndex + 1]?.position ?? null;
+    const newPosition = generateKeyBetween(before, after);
+    moved[newIndex] = { ...dragged, position: newPosition };
+
+    // Show the new order right away and save it in the background.
+    setOrderedColumns(moved);
+    setOrderError(null);
+    saveColumnPosition(dragged.id, dragged.position, newPosition);
+  }
+
+  async function saveColumnPosition(columnId: number, oldPosition: string, newPosition: string) {
+    const result = await updateKanbanColumnPositionAction(columnId, newPosition);
+    if (result.ok) return;
+
+    setOrderError(result.message);
+    // Move the column back, unless it has been dragged again while this request was running.
+    setOrderedColumns((current) =>
+      current
+        .map((c) => (c.id === columnId && c.position === newPosition ? { ...c, position: oldPosition } : c))
+        .sort(byPosition),
+    );
+  }
+
+  function handleAdd(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!title.trim()) return;
+
+    // New columns go to the right end, so their key is placed after the current last column.
+    const position = generateKeyBetween(orderedColumns.at(-1)?.position ?? null, null);
+    const limit = wipLimit === "" ? null : Number(wipLimit);
+
+    startAdding(async () => {
+      const result = await createKanbanColumnAction(kanbanBoardId, title, limit, position);
+      if (!result.ok) {
+        setAddError(result.message);
+        return;
+      }
+      // Use the column returned by the backend, so it has the real database id.
+      setOrderedColumns((current) => [...current, result.column]);
+      setTitle("");
+      setWipLimit("");
+      setAddError(null);
     });
   }
 
+  const inputClass =
+    "rounded border border-peach bg-cream px-2 py-1.5 text-sm text-stone-800 placeholder:text-stone-500 focus:border-accent focus:outline-none transition-colors duration-200";
+
   return (
-    <DndContext id="kanban-columns" sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-      <SortableContext items={orderedColumns.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
-        <div className="flex h-[calc(100dvh-12rem)] min-h-80 gap-3 overflow-x-auto pb-2">
-          {orderedColumns.map((column) => (
-            <SortableColumn key={column.id} column={column} />
-          ))}
-        </div>
-      </SortableContext>
-    </DndContext>
+    <>
+      {orderError && (
+        <p role="alert" className="mb-3 rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
+          {orderError} The column was moved back to its previous place.
+        </p>
+      )}
+      <DndContext id="kanban-columns" sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+        <SortableContext items={orderedColumns.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
+          <div className="flex h-[calc(100dvh-12rem)] min-h-80 gap-3 overflow-x-auto pb-2">
+            {orderedColumns.map((column) => (
+              <SortableColumn key={column.id} column={column} />
+            ))}
+
+            <div className="w-64 shrink-0 self-start rounded-md border border-dashed border-peach bg-sand p-3">
+              {orderedColumns.length >= MAX_COLUMNS ? (
+                <p className="text-sm text-stone-500">A board can have at most {MAX_COLUMNS} columns.</p>
+              ) : (
+                <form onSubmit={handleAdd} className="flex flex-col gap-2">
+                  {addError && (
+                    <p role="alert" className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
+                      {addError}
+                    </p>
+                  )}
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Column title"
+                    maxLength={255}
+                    aria-label="Column title"
+                    className={inputClass}
+                  />
+                  <input
+                    type="number"
+                    value={wipLimit}
+                    onChange={(e) => setWipLimit(e.target.value)}
+                    placeholder="WIP limit (optional)"
+                    min={1}
+                    max={25}
+                    aria-label="WIP limit"
+                    className={inputClass}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!title.trim() || isAdding}
+                    className="self-end rounded-md bg-accent px-3 py-1.5 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isAdding ? "Adding..." : "Add column"}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+        </SortableContext>
+      </DndContext>
+    </>
   );
 }
