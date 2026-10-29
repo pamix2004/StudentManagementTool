@@ -45,7 +45,9 @@ public class CustomSecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/logout"),
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/test"),
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/login"),
-            PathPatternRequestMatcher.withDefaults().matcher("/core-service/register")
+            PathPatternRequestMatcher.withDefaults().matcher("/core-service/register"),
+            // Public because the access token is usually already expired here, the refresh token in the body is checked by core-service
+            PathPatternRequestMatcher.withDefaults().matcher("/core-service/refreshJwtToken")
     );
 
     @Value("${app.secretKey}")
@@ -61,7 +63,6 @@ public class CustomSecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // 2. Allow anyone to access public routes (including /logout)
                         .requestMatchers(PUBLIC_URLS).permitAll()
-                        .requestMatchers("/core-service/refreshJwtToken").authenticated()
                         .anyRequest().hasAuthority(ACCOUNT_ACTIVE)
 
                 )

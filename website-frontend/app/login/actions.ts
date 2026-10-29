@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { login } from "@/lib/api/auth";
-import { setAuthCookie } from "@/lib/authCookie";
+import { setAuthCookies } from "@/lib/authCookie";
 
 export type LoginState = {
   error: string | null;
@@ -22,7 +22,7 @@ export async function loginAction(_prevState: LoginState, formData: FormData): P
     return { error: result.message, email };
   }
 
-  await setAuthCookie(result.token);
+  await setAuthCookies(result.tokens);
 
   redirect("/");
 }

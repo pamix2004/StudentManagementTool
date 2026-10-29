@@ -26,3 +26,9 @@ export type KanbanCard = {
   position: string;
   kanbanColumnId: number;
 };
+
+// Returned by both login and refreshJwtToken.
+export type LoginDto = {
+  refresh_token: string;
+  access_token: string;
+};

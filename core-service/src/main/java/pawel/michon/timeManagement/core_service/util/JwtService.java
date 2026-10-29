@@ -19,17 +19,17 @@ public class JwtService {
     @Value("${app.secretKey}")
     private String secretKey;
 
-    private static final long ONE_HOUR_IN_MS = 3600_000L; // 60 * 60 * 1000
+    private static final long ONE_MINUTE_IN_MS = 60_000L; // 60 * 1000
 
     /**
-     * @hours specifies when token expires, counting from now
+     * @minutes specifies when token expires, counting from now
      * */
-    public String generateToken(User user,int hours) {
+    public String generateToken(User user,int minutes) {
         SecretKey key = Keys.hmacShaKeyFor(secretKey.getBytes(StandardCharsets.UTF_8));
 
         long nowMillis = System.currentTimeMillis();
         Date now = new Date(nowMillis);
-        Date expiration = new Date(nowMillis + ONE_HOUR_IN_MS);
+        Date expiration = new Date(nowMillis + minutes * ONE_MINUTE_IN_MS);
 
         // Convert boolean verified status to 1 or 0
         // Adjust user.isVerified() to match your actual User entity getter (e.g., user.getVerified())
@@ -39,7 +39,7 @@ public class JwtService {
                 .subject(String.valueOf(user.getId()))   // Sets "sub": "<user_id>"
                 .claim("is_activated", isActivated)      // Sets "is_activated": 0 or 1
                 .issuedAt(now)                           // Sets "iat"
-                .expiration(expiration)                  // Sets "exp" (1 hour from now)
+                .expiration(expiration)                  // Sets "exp" (given minutes from now)
                 .signWith(key)                           // Signs with HS256
                 .compact();
     }

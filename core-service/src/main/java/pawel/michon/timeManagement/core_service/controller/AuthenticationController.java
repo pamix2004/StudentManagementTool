@@ -6,13 +6,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.web.bind.annotation.*;
 
+import pawel.michon.timeManagement.core_service.dto.LoginDto;
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.exception.InvalidPasswordException;
 import pawel.michon.timeManagement.core_service.repository.UserRepository;
+import pawel.michon.timeManagement.core_service.service.AuthenticationService;
 import pawel.michon.timeManagement.core_service.util.JwtService;
 import pawel.michon.timeManagement.core_service.util.PasswordEnforcer;
 
@@ -33,27 +36,13 @@ public class AuthenticationController {
     @Autowired
     JwtService jwtService;
 
-    @PostMapping("/core-service/login")
-    public ResponseEntity<String> login(@RequestParam("email") String email, @RequestParam("password") String unhashedPassword){
+    @Autowired
+    AuthenticationService authenticationService;
 
-        //check if user exists
-        Optional<User> user = userRepository.findByEmail(email);
-
-        //same response for unknown email and wrong password, so nobody can probe which emails are registered
-        if(user.isEmpty()){
-            return new ResponseEntity<>("Invalid email or password", HttpStatus.UNAUTHORIZED);
-        }
-
-        String storedHash = user.get().getPassword();
-
-        //BCrypt.checkpw reads the salt from the stored hash, hashes the given password with it and compares
-        if(storedHash == null || !BCrypt.checkpw(unhashedPassword, storedHash)){
-            return new ResponseEntity<>("Invalid email or password", HttpStatus.UNAUTHORIZED);
-        }
-
-        //credentials are valid, generate a token valid for 1 hour with sub = user id and is_activated from the database
-        String token = jwtService.generateToken(user.get(),1);
-        return new ResponseEntity<>(token, HttpStatus.OK);
+    @PostMapping(value = "/core-service/login", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<LoginDto> login(@RequestParam("email") String email, @RequestParam("password") String unhashedPassword){
+        LoginDto loginDto = authenticationService.login(email, unhashedPassword);
+        return new ResponseEntity<>(loginDto, HttpStatus.OK);
     }
 
     @PostMapping("/core-service/register")
@@ -100,19 +89,13 @@ public class AuthenticationController {
 
 
     /**
-     * This function refreshes token if and only if user has their account active, otherwise it returns
+     * This function exchanges a refresh token for a new access token and a new refresh token, for any user, active or not.
+     * The new token's is_activated claim is read from the database, so it reflects the current account status
      * */
-    @GetMapping("/core-service/refreshJwtToken")
-    public ResponseEntity<String> refreshJwtToken(@RequestHeader("x-user-id") String userId){
-
-        Optional<User> user = userRepository.findById(Integer.valueOf(userId));
-        if(user.isPresent()&&user.get().getVerified()){
-            String token = jwtService.generateToken(user.get(),1);
-            return new ResponseEntity<>(token, HttpStatus.OK);
-        }
-
-
-        return new ResponseEntity<>("User wants to refresh token, but only verified users can do that, they are NOT verified", HttpStatus.FORBIDDEN);
+    @PostMapping(value = "/core-service/refreshJwtToken", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<LoginDto> refreshJwtToken(@RequestParam("refresh_token") String refreshToken){
+        LoginDto loginDto = authenticationService.refreshJwtToken(refreshToken);
+        return new ResponseEntity<>(loginDto, HttpStatus.OK);
     }
 
 }
