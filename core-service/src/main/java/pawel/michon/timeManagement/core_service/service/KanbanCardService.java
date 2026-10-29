@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanCardDto;
+import pawel.michon.timeManagement.core_service.dto.MoveKanbanCardDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
 import pawel.michon.timeManagement.core_service.entity.KanbanCard;
 import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
@@ -83,6 +84,42 @@ public class KanbanCardService {
         card.setKanbanColumn(column);
         card.setPosition(cardDto.position());
 
+        return kanbanCardRepository.save(card);
+    }
+
+    /**
+     * Moves a single card to a new position, in the same column or in another column of the same board.
+     * The client calculates the key between the card's new neighbours, here we only check that the key is
+     * well-formed and not used by another card of the target column.
+     * */
+    @Transactional
+    public KanbanCard moveKanbanCard(Integer userId, Long cardId, MoveKanbanCardDto moveDto){
+        if(moveDto == null || moveDto.kanbanColumnId() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Kanban column must be specified");
+
+        checkPositionIsValid(moveDto.position());
+
+        User user = userUtility.getUserOrThrow(userId);
+
+        //The same 404 for a missing card and someone else's card, so nobody can probe ids of other users
+        KanbanCard card = kanbanCardRepository.findByIdAndKanbanColumnKanbanUser(cardId, user).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Kanban card not found or you don't have access to it"));
+
+        if(card.isArchived())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Archived cards cannot be moved");
+
+        KanbanColumn targetColumn = kanbanColumnRepository.findByIdAndKanbanUser(moveDto.kanbanColumnId(), user).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Kanban column not found or you don't have access to it"));
+
+        //The user may own both boards, but a card can only travel between columns of its own board
+        if(card.getKanbanColumn().getKanban().getId() != targetColumn.getKanban().getId())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A card can only be moved to a column of the same board");
+
+        if(kanbanCardRepository.existsByKanbanColumnAndPositionAndIdNot(targetColumn, moveDto.position(), cardId))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another card in this column already has this position");
+
+        card.setKanbanColumn(targetColumn);
+        card.setPosition(moveDto.position());
         return kanbanCardRepository.save(card);
     }
 

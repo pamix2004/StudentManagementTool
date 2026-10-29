@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanCardDto;
 import pawel.michon.timeManagement.core_service.dto.KanbanCardDisplayDto;
+import pawel.michon.timeManagement.core_service.dto.MoveKanbanCardDto;
 import pawel.michon.timeManagement.core_service.entity.KanbanCard;
 import pawel.michon.timeManagement.core_service.mapper.KanbanCardMapper;
 import pawel.michon.timeManagement.core_service.service.KanbanCardService;
@@ -32,5 +33,11 @@ public class KanbanCardController {
     public ResponseEntity<KanbanCardDisplayDto> addKanbanCard(@RequestHeader("x-user-id") Integer userId, @RequestBody AddKanbanCardDto cardDto){
         KanbanCard card = kanbanCardService.addKanbanCard(userId, cardDto);
         return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.CREATED);
+    }
+
+    @PostMapping("/{cardId}/move")
+    public ResponseEntity<KanbanCardDisplayDto> moveKanbanCard(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody MoveKanbanCardDto moveDto){
+        KanbanCard card = kanbanCardService.moveKanbanCard(userId, cardId, moveDto);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
     }
 }

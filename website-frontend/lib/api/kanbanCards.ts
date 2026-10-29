@@ -76,3 +76,45 @@ export async function createKanbanCard(card: NewKanbanCard): Promise<CreateKanba
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type MoveKanbanCardResult =
+  | { ok: true; card: KanbanCard }
+  | { ok: false; message: string };
+
+// Saves the new column and position of a single dragged card.
+export async function moveKanbanCard(
+  cardId: number,
+  kanbanColumnId: number,
+  position: string,
+): Promise<MoveKanbanCardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/kanbanCard/${cardId}/move`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kanbanColumnId, position }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not save the new order. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, card: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This card or column no longer exists. Please reload the page." };
+  }
+
+  if (response.status === 409) {
+    return { ok: false, message: "The order of the cards is out of date. Please reload the page and try again." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "The new position was rejected.");
+    return { ok: false, message: `Could not save the new order: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

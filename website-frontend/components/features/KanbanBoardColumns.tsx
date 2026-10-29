@@ -33,6 +33,7 @@ import AddKanbanCardForm from "@/components/features/AddKanbanCardForm";
 import {
   createKanbanColumnAction,
   updateKanbanColumnPositionAction,
+  moveKanbanCardAction,
   updateKanbanColumnTitleAction,
 } from "@/app/kanban-module/[kanbanId]/actions";
 
@@ -185,6 +186,10 @@ function SortableColumn({
             >
               Rename
             </button>
+            {/* The fractional index key the column is sorted by, e.g. "a0". */}
+            <span title="Position" className="font-mono text-xs text-stone-500">
+              {column.position}
+            </span>
           </div>
         </div>
       )}
@@ -220,7 +225,6 @@ export default function KanbanBoardColumns({
   const [orderError, setOrderError] = useState<string | null>(null);
 
   // Cards come from the backend in database order, so they are sorted by position here, like the columns.
-  // New cards are saved to the backend, moving cards is not saved yet.
   // They are kept in one list; each card knows its column, and the order inside a column is the list order.
   const [cards, setCards] = useState(() => [...initialCards].sort(byPosition));
   const [activeCardId, setActiveCardId] = useState<number | null>(null);
@@ -337,11 +341,32 @@ export default function KanbanBoardColumns({
     }
 
     // Same idea as for columns: only the dragged card gets a new key, placed between its new neighbours.
-    // When the card endpoints exist, this new column id and position are what has to be sent to the backend.
     const before = columnCards[index - 1]?.position ?? null;
     const after = columnCards[index + 1]?.position ?? null;
     const newPosition = generateKeyBetween(before, after);
+
+    // Show the new order right away and save it in the background.
     setCards(movedCards.map((c) => (c.id === cardId ? { ...c, position: newPosition } : c)));
+    setOrderError(null);
+    saveCardPosition(cardId, original, card.kanbanColumnId, newPosition);
+  }
+
+  async function saveCardPosition(cardId: number, original: KanbanCard, newColumnId: number, newPosition: string) {
+    const result = await moveKanbanCardAction(cardId, newColumnId, newPosition);
+    if (result.ok) return;
+
+    setOrderError(`${result.message} The card was moved back to its previous place.`);
+    // Move the card back, unless it has been dragged again while this request was running.
+    // Sorting the whole list by position also restores the order inside every column.
+    setCards((current) =>
+      current
+        .map((c) =>
+          c.id === cardId && c.kanbanColumnId === newColumnId && c.position === newPosition
+            ? { ...c, kanbanColumnId: original.kanbanColumnId, position: original.position }
+            : c,
+        )
+        .sort(byPosition),
+    );
   }
 
   function handleDragEnd(event: DragEndEvent) {
@@ -375,7 +400,7 @@ export default function KanbanBoardColumns({
     const result = await updateKanbanColumnPositionAction(columnId, newPosition);
     if (result.ok) return;
 
-    setOrderError(result.message);
+    setOrderError(`${result.message} The column was moved back to its previous place.`);
     // Move the column back, unless it has been dragged again while this request was running.
     setOrderedColumns((current) =>
       current
@@ -422,7 +447,7 @@ export default function KanbanBoardColumns({
     <>
       {orderError && (
         <p role="alert" className="mb-3 rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
-          {orderError} The column was moved back to its previous place.
+          {orderError}
         </p>
       )}
       <DndContext

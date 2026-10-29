@@ -9,7 +9,13 @@ import {
   type UpdateKanbanColumnTitleResult,
 } from "@/lib/api/kanbanColumns";
 import { updateKanbanBoardTitle, type UpdateKanbanBoardTitleResult } from "@/lib/api/kanbanBoards";
-import { createKanbanCard, type CreateKanbanCardResult, type NewKanbanCard } from "@/lib/api/kanbanCards";
+import {
+  createKanbanCard,
+  moveKanbanCard,
+  type CreateKanbanCardResult,
+  type MoveKanbanCardResult,
+  type NewKanbanCard,
+} from "@/lib/api/kanbanCards";
 
 // Runs on the server so the auth cookie can be read and the backend URL stays hidden from the browser.
 export async function createKanbanColumnAction(
@@ -67,4 +73,12 @@ export async function createKanbanCardAction(card: NewKanbanCard): Promise<Creat
   const trimmedDescription = card.description?.trim() || null;
 
   return createKanbanCard({ ...card, title: trimmedTitle, description: trimmedDescription });
+}
+
+export async function moveKanbanCardAction(
+  cardId: number,
+  kanbanColumnId: number,
+  position: string,
+): Promise<MoveKanbanCardResult> {
+  return moveKanbanCard(cardId, kanbanColumnId, position);
 }

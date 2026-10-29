@@ -33,7 +33,13 @@ export function KanbanCardView({ card, lifted = false }: { card: KanbanCard; lif
         lifted ? "cursor-grabbing border-accent shadow-md" : "border-peach shadow-sm hover:border-accent/50"
       } transition-colors duration-200`}
     >
-      <p className="wrap-break-word font-medium text-stone-800">{card.title}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 wrap-break-word font-medium text-stone-800">{card.title}</p>
+        {/* The fractional index key the card is sorted by, e.g. "a0". */}
+        <span title="Position" className="shrink-0 font-mono text-xs text-stone-500">
+          {card.position}
+        </span>
+      </div>
       {card.description && <p className="mt-1 line-clamp-2 text-stone-600">{card.description}</p>}
       {(badge || card.deadline) && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
