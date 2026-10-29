@@ -87,3 +87,38 @@ export async function updateKanbanColumnPosition(
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type UpdateKanbanColumnTitleResult =
+  | { ok: true; column: KanbanColumn }
+  | { ok: false; message: string };
+
+export async function updateKanbanColumnTitle(
+  columnId: number,
+  title: string,
+): Promise<UpdateKanbanColumnTitleResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/kanbanColumn/${columnId}/title`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not rename the column. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, column: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This column no longer exists. Please reload the page." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    return { ok: false, message: await readErrorMessage(response, "Please check the entered title.") };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

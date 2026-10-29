@@ -3,6 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import Link from "next/link";
 import { fetchApi } from "@/lib/apiClient";
 import KanbanBoardColumns from "@/components/features/KanbanBoardColumns";
+import KanbanBoardTitle from "@/components/features/KanbanBoardTitle";
 import type { KanbanColumn } from "@/lib/types";
 import TagsSidebar from "@/components/features/TagsSidebar";
 
@@ -72,7 +73,7 @@ async function Board({ kanbanId }: { kanbanId: string }) {
 
   return (
     <>
-      <h1 className="mb-4 text-xl font-semibold">{data.kanbanDto.title}</h1>
+      <KanbanBoardTitle kanbanBoardId={data.kanbanDto.id} title={data.kanbanDto.title} />
       {data.listOfColumns.length === 0 && (
         <p className="mb-3 text-stone-600">This board has no columns yet. Add the first one below.</p>
       )}

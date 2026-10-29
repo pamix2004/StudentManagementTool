@@ -20,7 +20,11 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { generateKeyBetween } from "fractional-indexing";
 import type { KanbanColumn } from "@/lib/types";
-import { createKanbanColumnAction, updateKanbanColumnPositionAction } from "@/app/kanban-module/[kanbanId]/actions";
+import {
+  createKanbanColumnAction,
+  updateKanbanColumnPositionAction,
+  updateKanbanColumnTitleAction,
+} from "@/app/kanban-module/[kanbanId]/actions";
 
 // Same limit as the backend, used here only to hide the form. The backend still checks it.
 const MAX_COLUMNS = 5;
@@ -32,10 +36,60 @@ function byPosition(a: KanbanColumn, b: KanbanColumn) {
   return 0;
 }
 
-function SortableColumn({ column }: { column: KanbanColumn }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+const inputClass =
+  "rounded border border-peach bg-cream px-2 py-1.5 text-sm text-stone-800 placeholder:text-stone-500 focus:border-accent focus:outline-none transition-colors duration-200";
+
+function SortableColumn({
+  column,
+  onRenamed,
+}: {
+  column: KanbanColumn;
+  onRenamed: (columnId: number, title: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(column.title);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [isSaving, startSaving] = useTransition();
+
+  // Dragging is turned off while the title is edited, so selecting text in the input does not move the column.
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: column.id,
+    disabled: editing,
   });
+
+  function startEditing() {
+    setDraft(column.title);
+    setRenameError(null);
+    setEditing(true);
+  }
+
+  function cancelEditing() {
+    setEditing(false);
+    setRenameError(null);
+  }
+
+  function handleRename(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const newTitle = draft.trim();
+    if (!newTitle) return;
+
+    // Nothing changed, so there is no need to call the backend.
+    if (newTitle === column.title) {
+      setEditing(false);
+      return;
+    }
+
+    startSaving(async () => {
+      const result = await updateKanbanColumnTitleAction(column.id, newTitle);
+      if (!result.ok) {
+        setRenameError(result.message);
+        return;
+      }
+      onRenamed(column.id, result.column.title);
+      setEditing(false);
+      setRenameError(null);
+    });
+  }
 
   return (
     <div
@@ -45,16 +99,67 @@ function SortableColumn({ column }: { column: KanbanColumn }) {
         isDragging ? "z-10 border-accent opacity-80" : "border-peach"
       }`}
     >
-      <div
-        {...attributes}
-        {...listeners}
-        className="flex cursor-grab items-center justify-between border-b border-peach px-3 py-2 active:cursor-grabbing"
-      >
-        <span className="font-medium text-stone-800">{column.title}</span>
-        <span className="text-xs text-stone-600">
-          {column.wipLimit === null ? "0" : `0 / ${column.wipLimit}`}
-        </span>
-      </div>
+      {editing ? (
+        <form onSubmit={handleRename} className="flex flex-col gap-2 border-b border-peach px-3 py-2">
+          {renameError && (
+            <p role="alert" className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
+              {renameError}
+            </p>
+          )}
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") cancelEditing();
+            }}
+            maxLength={255}
+            autoFocus
+            aria-label="Column title"
+            className={inputClass}
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={cancelEditing}
+              disabled={isSaving}
+              className="rounded-md border border-peach bg-sand px-2.5 py-1 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!draft.trim() || isSaving}
+              className="rounded-md bg-accent px-2.5 py-1 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSaving ? "Saving..." : "Save"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        // The header is the drag handle. setActivatorNodeRef makes keyboard dragging start only when the
+        // header itself is focused, so pressing Enter on the Rename button does not pick the column up.
+        <div
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          className="flex cursor-grab items-center justify-between gap-2 border-b border-peach px-3 py-2 active:cursor-grabbing"
+        >
+          <span className="min-w-0 wrap-break-word font-medium text-stone-800">{column.title}</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-xs text-stone-600">
+              {column.wipLimit === null ? "0" : `0 / ${column.wipLimit}`}
+            </span>
+            <button
+              type="button"
+              onClick={startEditing}
+              className="rounded px-1.5 py-0.5 text-xs text-stone-600 transition-colors duration-200 hover:bg-peach hover:text-stone-800"
+            >
+              Rename
+            </button>
+          </div>
+        </div>
+      )}
       <div className="flex-1 overflow-y-auto p-3 text-sm text-stone-500">No tasks</div>
     </div>
   );
@@ -136,8 +241,10 @@ export default function KanbanBoardColumns({
     });
   }
 
-  const inputClass =
-    "rounded border border-peach bg-cream px-2 py-1.5 text-sm text-stone-800 placeholder:text-stone-500 focus:border-accent focus:outline-none transition-colors duration-200";
+  // Only the title is replaced, so a position changed by a drag in the meantime is kept.
+  function handleRenamed(columnId: number, title: string) {
+    setOrderedColumns((current) => current.map((c) => (c.id === columnId ? { ...c, title } : c)));
+  }
 
   return (
     <>
@@ -150,7 +257,7 @@ export default function KanbanBoardColumns({
         <SortableContext items={orderedColumns.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
           <div className="flex h-[calc(100dvh-12rem)] min-h-80 gap-3 overflow-x-auto pb-2">
             {orderedColumns.map((column) => (
-              <SortableColumn key={column.id} column={column} />
+              <SortableColumn key={column.id} column={column} onRenamed={handleRenamed} />
             ))}
 
             <div className="w-64 shrink-0 self-start rounded-md border border-dashed border-peach bg-sand p-3">

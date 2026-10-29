@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanColumnDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnPositionDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnTitleDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
 import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
 import pawel.michon.timeManagement.core_service.entity.User;
@@ -111,6 +112,25 @@ public class KanbanColumnService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Another column on this board already has this position");
 
         column.setPosition(positionDto.position());
+        return kanbanColumnRepository.save(column);
+    }
+
+    /**
+     * Renames a single column. Titles don't have to be unique, so only the owner and the length are checked.
+     * */
+    @Transactional
+    public KanbanColumn updateKanbanColumnTitle(Integer userId, Long columnId, UpdateKanbanColumnTitleDto titleDto){
+        if (titleDto == null || !isTitleValid(titleDto.title())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Column's title cannot be empty and has to be below 255 characters");
+        }
+
+        User user = userUtility.getUserOrThrow(userId);
+
+        //The same 404 for a missing column and someone else's column, so nobody can probe ids of other users
+        KanbanColumn column = kanbanColumnRepository.findByIdAndKanbanUser(columnId, user).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Kanban column not found or you don't have access to it"));
+
+        column.setTitle(titleDto.title().trim());
         return kanbanColumnRepository.save(column);
     }
 

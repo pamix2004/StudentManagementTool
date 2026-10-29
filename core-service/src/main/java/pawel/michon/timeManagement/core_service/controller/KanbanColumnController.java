@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanColumnDto;
 import pawel.michon.timeManagement.core_service.dto.KanbanColumnDisplayDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnPositionDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnTitleDto;
 import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
 import pawel.michon.timeManagement.core_service.mapper.KanbanColumnMapper;
 import pawel.michon.timeManagement.core_service.service.KanbanColumnService;
@@ -39,6 +40,12 @@ public class KanbanColumnController {
     @PatchMapping("/{columnId}/position")
     public ResponseEntity<KanbanColumnDisplayDto> updateKanbanColumnPosition(@RequestHeader("x-user-id") Integer userId, @PathVariable("columnId") Long columnId, @RequestBody UpdateKanbanColumnPositionDto positionDto){
         KanbanColumn column = kanbanColumnService.updateKanbanColumnPosition(userId, columnId, positionDto);
+        return new ResponseEntity<>(kanbanColumnMapper.KanbanToDto(column), HttpStatus.OK);
+    }
+
+    @PatchMapping("/{columnId}/title")
+    public ResponseEntity<KanbanColumnDisplayDto> updateKanbanColumnTitle(@RequestHeader("x-user-id") Integer userId, @PathVariable("columnId") Long columnId, @RequestBody UpdateKanbanColumnTitleDto titleDto){
+        KanbanColumn column = kanbanColumnService.updateKanbanColumnTitle(userId, columnId, titleDto);
         return new ResponseEntity<>(kanbanColumnMapper.KanbanToDto(column), HttpStatus.OK);
     }
 }
