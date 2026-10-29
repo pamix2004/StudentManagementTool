@@ -1,12 +1,19 @@
 "use client";
 
-import { SubmitEvent, useState, useTransition } from "react";
+import { SubmitEvent, useRef, useState, useTransition } from "react";
 import {
+  CollisionDetection,
   DndContext,
   DragEndEvent,
+  DragOverEvent,
+  DragOverlay,
+  DragStartEvent,
   KeyboardSensor,
   PointerSensor,
+  UniqueIdentifier,
   closestCenter,
+  pointerWithin,
+  rectIntersection,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
@@ -16,10 +23,13 @@ import {
   horizontalListSortingStrategy,
   sortableKeyboardCoordinates,
   useSortable,
+  verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { generateKeyBetween } from "fractional-indexing";
-import type { KanbanColumn } from "@/lib/types";
+import type { KanbanCard, KanbanColumn } from "@/lib/types";
+import { KanbanCardView, SortableKanbanCard, cardDndId } from "@/components/features/KanbanCardView";
+import AddKanbanCardForm from "@/components/features/AddKanbanCardForm";
 import {
   createKanbanColumnAction,
   updateKanbanColumnPositionAction,
@@ -30,10 +40,20 @@ import {
 const MAX_COLUMNS = 5;
 
 // Fractional index keys must be compared by code point, localeCompare would break the order.
-function byPosition(a: KanbanColumn, b: KanbanColumn) {
+function byPosition(a: { position: string }, b: { position: string }) {
   if (a.position < b.position) return -1;
   if (a.position > b.position) return 1;
   return 0;
+}
+
+// Columns and cards share one DndContext, so their drag ids get a prefix to keep them apart.
+const columnDndId = (columnId: number) => `column-${columnId}`;
+
+// Splits "card-12" into its type and id.
+function parseDndId(dndId: UniqueIdentifier) {
+  const text = String(dndId);
+  const dash = text.indexOf("-");
+  return { type: text.slice(0, dash) as "column" | "card", id: Number(text.slice(dash + 1)) };
 }
 
 const inputClass =
@@ -41,10 +61,14 @@ const inputClass =
 
 function SortableColumn({
   column,
+  cards,
   onRenamed,
+  onCardAdded,
 }: {
   column: KanbanColumn;
+  cards: KanbanCard[];
   onRenamed: (columnId: number, title: string) => void;
+  onCardAdded: (card: KanbanCard) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(column.title);
@@ -53,7 +77,7 @@ function SortableColumn({
 
   // Dragging is turned off while the title is edited, so selecting text in the input does not move the column.
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
-    id: column.id,
+    id: columnDndId(column.id),
     disabled: editing,
   });
 
@@ -147,8 +171,12 @@ function SortableColumn({
         >
           <span className="min-w-0 wrap-break-word font-medium text-stone-800">{column.title}</span>
           <div className="flex shrink-0 items-center gap-2">
-            <span className="text-xs text-stone-600">
-              {column.wipLimit === null ? "0" : `0 / ${column.wipLimit}`}
+            <span
+              className={`text-xs ${
+                column.wipLimit !== null && cards.length > column.wipLimit ? "font-medium text-red-700" : "text-stone-600"
+              }`}
+            >
+              {column.wipLimit === null ? cards.length : `${cards.length} / ${column.wipLimit}`}
             </span>
             <button
               type="button"
@@ -160,7 +188,16 @@ function SortableColumn({
           </div>
         </div>
       )}
-      <div className="flex-1 overflow-y-auto p-3 text-sm text-stone-500">No tasks</div>
+      {/* The whole column is a drop target (setNodeRef above), so a card can be dropped into an empty column too. */}
+      <SortableContext items={cards.map((c) => cardDndId(c.id))} strategy={verticalListSortingStrategy}>
+        <ul className="flex flex-1 flex-col gap-2 overflow-y-auto p-3">
+          {cards.map((card) => (
+            <SortableKanbanCard key={card.id} card={card} />
+          ))}
+          {cards.length === 0 && <li className="text-sm text-stone-500">No tasks</li>}
+        </ul>
+      </SortableContext>
+      <AddKanbanCardForm columnId={column.id} lastPosition={cards.at(-1)?.position ?? null} onAdded={onCardAdded} />
     </div>
   );
 }
@@ -168,9 +205,11 @@ function SortableColumn({
 export default function KanbanBoardColumns({
   kanbanBoardId,
   columns,
+  cards: initialCards,
 }: {
   kanbanBoardId: number;
   columns: KanbanColumn[];
+  cards: KanbanCard[];
 }) {
   // The backend returns columns in database order, so they are sorted by position here.
   const [orderedColumns, setOrderedColumns] = useState(() => [...columns].sort(byPosition));
@@ -180,17 +219,143 @@ export default function KanbanBoardColumns({
   const [isAdding, startAdding] = useTransition();
   const [orderError, setOrderError] = useState<string | null>(null);
 
+  // Cards come from the backend in database order, so they are sorted by position here, like the columns.
+  // New cards are saved to the backend, moving cards is not saved yet.
+  // They are kept in one list; each card knows its column, and the order inside a column is the list order.
+  const [cards, setCards] = useState(() => [...initialCards].sort(byPosition));
+  const [activeCardId, setActiveCardId] = useState<number | null>(null);
+  // The cards as they were when the drag started, so a cancelled drag can undo the moves made during it.
+  const cardsBeforeDrag = useRef<KanbanCard[]>([]);
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
+  // A column only collides with other columns. A card first looks for the card under the pointer,
+  // and if the pointer is over an empty part of a column, it picks the closest card in that column.
+  const collisionDetection: CollisionDetection = (args) => {
+    const columnTargets = args.droppableContainers.filter((c) => parseDndId(c.id).type === "column");
+    if (parseDndId(args.active.id).type === "column") {
+      return closestCenter({ ...args, droppableContainers: columnTargets });
+    }
+
+    // Keyboard dragging has no pointer, so the overlap with the dragged card is used instead.
+    const pointerHits = pointerWithin(args);
+    const hits = pointerHits.length > 0 ? pointerHits : rectIntersection(args);
+
+    const cardHit = hits.find((hit) => parseDndId(hit.id).type === "card");
+    if (cardHit) return [cardHit];
+
+    const columnHit = hits.find((hit) => parseDndId(hit.id).type === "column");
+    if (!columnHit) return [];
+
+    const columnId = parseDndId(columnHit.id).id;
+    const cardIdsInColumn = cards.filter((c) => c.kanbanColumnId === columnId).map((c) => cardDndId(c.id));
+    if (cardIdsInColumn.length === 0) return [columnHit];
+
+    return closestCenter({
+      ...args,
+      droppableContainers: args.droppableContainers.filter((c) => cardIdsInColumn.includes(String(c.id))),
+    });
+  };
+
+  function handleDragStart(event: DragStartEvent) {
+    const { type, id } = parseDndId(event.active.id);
+    if (type !== "card") return;
+    cardsBeforeDrag.current = cards;
+    setActiveCardId(id);
+  }
+
+  // Runs while a card is dragged. When it reaches another column it is moved there right away,
+  // so that column makes room for it. Reordering inside one column is shown by dnd-kit itself.
+  function handleDragOver(event: DragOverEvent) {
+    const { active, over } = event;
+    if (!over || parseDndId(active.id).type !== "card") return;
+
+    const draggedId = parseDndId(active.id).id;
+    const target = parseDndId(over.id);
+    const draggedCard = cards.find((c) => c.id === draggedId);
+    const overCard = target.type === "card" ? cards.find((c) => c.id === target.id) : undefined;
+    const targetColumnId = target.type === "column" ? target.id : overCard?.kanbanColumnId;
+    if (!draggedCard || targetColumnId === undefined || draggedCard.kanbanColumnId === targetColumnId) return;
+
+    const otherCards = cards.filter((c) => c.id !== draggedId);
+    let insertAt: number;
+    if (overCard) {
+      // Put the card above or below the hovered card, depending on which half of it the dragged card is.
+      const draggedRect = active.rect.current.translated;
+      const isBelow = draggedRect !== null && draggedRect.top > over.rect.top + over.rect.height / 2;
+      insertAt = otherCards.findIndex((c) => c.id === overCard.id) + (isBelow ? 1 : 0);
+    } else {
+      // Over an empty part of the column, so the card goes to the end of it.
+      insertAt = otherCards.findLastIndex((c) => c.kanbanColumnId === targetColumnId) + 1;
+    }
+
+    const movedCard = { ...draggedCard, kanbanColumnId: targetColumnId };
+    setCards([...otherCards.slice(0, insertAt), movedCard, ...otherCards.slice(insertAt)]);
+  }
+
+  function handleDragCancel() {
+    if (activeCardId === null) return;
+    setCards(cardsBeforeDrag.current);
+    setActiveCardId(null);
+  }
+
+  function handleCardDragEnd(cardId: number, overDndId: UniqueIdentifier | null) {
+    setActiveCardId(null);
+
+    // Dropped outside of any column, so everything goes back to how it was.
+    if (overDndId === null) {
+      setCards(cardsBeforeDrag.current);
+      return;
+    }
+
+    // By now the card is already in the target column (see handleDragOver), so only the
+    // order inside that column can still change.
+    let movedCards = cards;
+    const target = parseDndId(overDndId);
+    if (target.type === "card" && target.id !== cardId) {
+      const oldIndex = cards.findIndex((c) => c.id === cardId);
+      const newIndex = cards.findIndex((c) => c.id === target.id);
+      if (cards[oldIndex].kanbanColumnId === cards[newIndex].kanbanColumnId) {
+        movedCards = arrayMove(cards, oldIndex, newIndex);
+      }
+    }
+
+    const card = movedCards.find((c) => c.id === cardId)!;
+    const columnCards = movedCards.filter((c) => c.kanbanColumnId === card.kanbanColumnId);
+    const index = columnCards.findIndex((c) => c.id === cardId);
+
+    const original = cardsBeforeDrag.current.find((c) => c.id === cardId)!;
+    const originalIndex = cardsBeforeDrag.current
+      .filter((c) => c.kanbanColumnId === original.kanbanColumnId)
+      .findIndex((c) => c.id === cardId);
+    if (card.kanbanColumnId === original.kanbanColumnId && index === originalIndex) {
+      setCards(cardsBeforeDrag.current);
+      return;
+    }
+
+    // Same idea as for columns: only the dragged card gets a new key, placed between its new neighbours.
+    // When the card endpoints exist, this new column id and position are what has to be sent to the backend.
+    const before = columnCards[index - 1]?.position ?? null;
+    const after = columnCards[index + 1]?.position ?? null;
+    const newPosition = generateKeyBetween(before, after);
+    setCards(movedCards.map((c) => (c.id === cardId ? { ...c, position: newPosition } : c)));
+  }
+
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
+    const draggedItem = parseDndId(active.id);
+    if (draggedItem.type === "card") {
+      handleCardDragEnd(draggedItem.id, over?.id ?? null);
+      return;
+    }
+
     if (!over || active.id === over.id) return;
 
-    const oldIndex = orderedColumns.findIndex((c) => c.id === active.id);
-    const newIndex = orderedColumns.findIndex((c) => c.id === over.id);
+    const oldIndex = orderedColumns.findIndex((c) => c.id === draggedItem.id);
+    const newIndex = orderedColumns.findIndex((c) => c.id === parseDndId(over.id).id);
     const moved = arrayMove(orderedColumns, oldIndex, newIndex);
 
     // Only the dragged column gets a new key, placed between its new neighbours.
@@ -241,9 +406,16 @@ export default function KanbanBoardColumns({
     });
   }
 
+  const activeCard = cards.find((c) => c.id === activeCardId) ?? null;
+
   // Only the title is replaced, so a position changed by a drag in the meantime is kept.
   function handleRenamed(columnId: number, title: string) {
     setOrderedColumns((current) => current.map((c) => (c.id === columnId ? { ...c, title } : c)));
+  }
+
+  // Appending to the end of the list also puts the card at the end of its column.
+  function handleCardAdded(card: KanbanCard) {
+    setCards((current) => [...current, card]);
   }
 
   return (
@@ -253,11 +425,25 @@ export default function KanbanBoardColumns({
           {orderError} The column was moved back to its previous place.
         </p>
       )}
-      <DndContext id="kanban-columns" sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={orderedColumns.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
+      <DndContext
+        id="kanban-board"
+        sensors={sensors}
+        collisionDetection={collisionDetection}
+        onDragStart={handleDragStart}
+        onDragOver={handleDragOver}
+        onDragEnd={handleDragEnd}
+        onDragCancel={handleDragCancel}
+      >
+        <SortableContext items={orderedColumns.map((c) => columnDndId(c.id))} strategy={horizontalListSortingStrategy}>
           <div className="flex h-[calc(100dvh-12rem)] min-h-80 gap-3 overflow-x-auto pb-2">
             {orderedColumns.map((column) => (
-              <SortableColumn key={column.id} column={column} onRenamed={handleRenamed} />
+              <SortableColumn
+                key={column.id}
+                column={column}
+                cards={cards.filter((c) => c.kanbanColumnId === column.id)}
+                onRenamed={handleRenamed}
+                onCardAdded={handleCardAdded}
+              />
             ))}
 
             <div className="w-64 shrink-0 self-start rounded-md border border-dashed border-peach bg-sand p-3">
@@ -301,6 +487,12 @@ export default function KanbanBoardColumns({
             </div>
           </div>
         </SortableContext>
+
+        {/* A dragged card is drawn here, above the board, so the scrollable column does not cut it off.
+            Columns have no overlay, they are moved in place like before. */}
+        <DragOverlay>
+          {activeCard ? <KanbanCardView card={activeCard} lifted /> : null}
+        </DragOverlay>
       </DndContext>
     </>
   );

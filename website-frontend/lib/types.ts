@@ -11,3 +11,18 @@ export type KanbanColumn = {
   wipLimit: number | null;
   position: string;
 };
+
+// Lowercase on purpose, the backend enum uses the same lowercase names.
+export type KanbanCardPriority = "low" | "medium" | "high";
+
+export type KanbanCard = {
+  id: number;
+  title: string;
+  description: string | null;
+  // LocalDateTime from Spring Boot, e.g. "2026-11-05T18:00:00" (no time zone).
+  deadline: string | null;
+  priority: KanbanCardPriority | null;
+  archived: boolean;
+  position: string;
+  kanbanColumnId: number;
+};

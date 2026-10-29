@@ -1,0 +1,36 @@
+package pawel.michon.timeManagement.core_service.controller;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import pawel.michon.timeManagement.core_service.dto.AddKanbanCardDto;
+import pawel.michon.timeManagement.core_service.dto.KanbanCardDisplayDto;
+import pawel.michon.timeManagement.core_service.entity.KanbanCard;
+import pawel.michon.timeManagement.core_service.mapper.KanbanCardMapper;
+import pawel.michon.timeManagement.core_service.service.KanbanCardService;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/core-service/kanbanCard")
+public class KanbanCardController {
+
+    @Autowired
+    KanbanCardService kanbanCardService;
+
+    @Autowired
+    KanbanCardMapper kanbanCardMapper;
+
+    @GetMapping("/board/{kanbanBoardId}")
+    public ResponseEntity<List<KanbanCardDisplayDto>> getKanbanCards(@RequestHeader("x-user-id") Integer userId, @PathVariable("kanbanBoardId") Integer kanbanBoardId){
+        List<KanbanCard> cards = kanbanCardService.getKanbanCards(userId, kanbanBoardId);
+        return new ResponseEntity<>(cards.stream().map(kanbanCardMapper::toDto).toList(), HttpStatus.OK);
+    }
+
+    @PostMapping()
+    public ResponseEntity<KanbanCardDisplayDto> addKanbanCard(@RequestHeader("x-user-id") Integer userId, @RequestBody AddKanbanCardDto cardDto){
+        KanbanCard card = kanbanCardService.addKanbanCard(userId, cardDto);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.CREATED);
+    }
+}

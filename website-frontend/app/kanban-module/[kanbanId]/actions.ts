@@ -9,6 +9,7 @@ import {
   type UpdateKanbanColumnTitleResult,
 } from "@/lib/api/kanbanColumns";
 import { updateKanbanBoardTitle, type UpdateKanbanBoardTitleResult } from "@/lib/api/kanbanBoards";
+import { createKanbanCard, type CreateKanbanCardResult, type NewKanbanCard } from "@/lib/api/kanbanCards";
 
 // Runs on the server so the auth cookie can be read and the backend URL stays hidden from the browser.
 export async function createKanbanColumnAction(
@@ -54,4 +55,16 @@ export async function updateKanbanBoardTitleAction(
   }
 
   return updateKanbanBoardTitle(kanbanBoardId, trimmedTitle);
+}
+
+export async function createKanbanCardAction(card: NewKanbanCard): Promise<CreateKanbanCardResult> {
+  const trimmedTitle = card.title.trim();
+  if (!trimmedTitle) {
+    return { ok: false, message: "The card needs a title." };
+  }
+
+  // An empty description is sent as null, the same as "no description".
+  const trimmedDescription = card.description?.trim() || null;
+
+  return createKanbanCard({ ...card, title: trimmedTitle, description: trimmedDescription });
 }

@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { unstable_rethrow } from "next/navigation";
 import Link from "next/link";
 import { fetchApi } from "@/lib/apiClient";
+import { getKanbanCards } from "@/lib/api/kanbanCards";
 import KanbanBoardColumns from "@/components/features/KanbanBoardColumns";
 import KanbanBoardTitle from "@/components/features/KanbanBoardTitle";
 import type { KanbanColumn } from "@/lib/types";
@@ -71,13 +72,19 @@ async function Board({ kanbanId }: { kanbanId: string }) {
     return <p className="text-red-700">{error}</p>;
   }
 
+  // The board is not shown without its cards, an empty-looking board would be misleading.
+  const cardsResult = await getKanbanCards(data.kanbanDto.id);
+  if (!cardsResult.ok) {
+    return <p className="text-red-700">{cardsResult.message}</p>;
+  }
+
   return (
     <>
       <KanbanBoardTitle kanbanBoardId={data.kanbanDto.id} title={data.kanbanDto.title} />
       {data.listOfColumns.length === 0 && (
         <p className="mb-3 text-stone-600">This board has no columns yet. Add the first one below.</p>
       )}
-      <KanbanBoardColumns kanbanBoardId={data.kanbanDto.id} columns={data.listOfColumns} />
+      <KanbanBoardColumns kanbanBoardId={data.kanbanDto.id} columns={data.listOfColumns} cards={cardsResult.cards} />
     </>
   );
 }
