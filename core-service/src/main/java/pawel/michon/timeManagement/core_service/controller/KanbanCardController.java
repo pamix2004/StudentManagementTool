@@ -7,6 +7,8 @@ import org.springframework.web.bind.annotation.*;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanCardDto;
 import pawel.michon.timeManagement.core_service.dto.KanbanCardDisplayDto;
 import pawel.michon.timeManagement.core_service.dto.MoveKanbanCardDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardDescriptionDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardTitleDto;
 import pawel.michon.timeManagement.core_service.entity.KanbanCard;
 import pawel.michon.timeManagement.core_service.mapper.KanbanCardMapper;
 import pawel.michon.timeManagement.core_service.service.KanbanCardService;
@@ -38,6 +40,18 @@ public class KanbanCardController {
     @PostMapping("/{cardId}/move")
     public ResponseEntity<KanbanCardDisplayDto> moveKanbanCard(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody MoveKanbanCardDto moveDto){
         KanbanCard card = kanbanCardService.moveKanbanCard(userId, cardId, moveDto);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
+    }
+
+    @PatchMapping("/{cardId}/title")
+    public ResponseEntity<KanbanCardDisplayDto> updateKanbanCardTitle(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody UpdateKanbanCardTitleDto titleDto){
+        KanbanCard card = kanbanCardService.updateKanbanCardTitle(userId, cardId, titleDto);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
+    }
+
+    @PatchMapping("/{cardId}/description")
+    public ResponseEntity<KanbanCardDisplayDto> updateKanbanCardDescription(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody UpdateKanbanCardDescriptionDto descriptionDto){
+        KanbanCard card = kanbanCardService.updateKanbanCardDescription(userId, cardId, descriptionDto);
         return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
     }
 }

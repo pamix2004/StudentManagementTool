@@ -7,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanCardDto;
 import pawel.michon.timeManagement.core_service.dto.MoveKanbanCardDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardDescriptionDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardTitleDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
 import pawel.michon.timeManagement.core_service.entity.KanbanCard;
 import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
@@ -121,6 +123,36 @@ public class KanbanCardService {
         card.setKanbanColumn(targetColumn);
         card.setPosition(moveDto.position());
         return kanbanCardRepository.save(card);
+    }
+
+    @Transactional
+    public KanbanCard updateKanbanCardTitle(Integer userId, Long cardId, UpdateKanbanCardTitleDto titleDto){
+        String title = titleDto == null ? null : titleDto.title();
+        checkTitleIsValid(title);
+
+        KanbanCard card = getCardOfUserOrThrow(userId, cardId);
+        card.setTitle(title.trim());
+        return kanbanCardRepository.save(card);
+    }
+
+    /**
+     * Replaces the description. Sending null or an empty text removes it.
+     * */
+    @Transactional
+    public KanbanCard updateKanbanCardDescription(Integer userId, Long cardId, UpdateKanbanCardDescriptionDto descriptionDto){
+        String description = descriptionDto == null ? null : descriptionDto.description();
+        checkDescriptionIsValid(description);
+
+        KanbanCard card = getCardOfUserOrThrow(userId, cardId);
+        card.setDescription(normalizeDescription(description));
+        return kanbanCardRepository.save(card);
+    }
+
+    //The same 404 for a missing card and someone else's card, so nobody can probe ids of other users
+    private KanbanCard getCardOfUserOrThrow(Integer userId, Long cardId){
+        User user = userUtility.getUserOrThrow(userId);
+        return kanbanCardRepository.findByIdAndKanbanColumnKanbanUser(cardId, user).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Kanban card not found or you don't have access to it"));
     }
 
     private void checkPositionIsValid(String position){

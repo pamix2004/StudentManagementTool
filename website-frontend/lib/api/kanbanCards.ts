@@ -118,3 +118,55 @@ export async function moveKanbanCard(
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type UpdateKanbanCardResult =
+  | { ok: true; card: KanbanCard }
+  | { ok: false; message: string };
+
+export async function updateKanbanCardTitle(cardId: number, title: string): Promise<UpdateKanbanCardResult> {
+  return patchKanbanCardText(cardId, "title", title);
+}
+
+// null removes the description.
+export async function updateKanbanCardDescription(
+  cardId: number,
+  description: string | null,
+): Promise<UpdateKanbanCardResult> {
+  return patchKanbanCardText(cardId, "description", description);
+}
+
+// Title and description are saved by separate endpoints that work the same way:
+// PATCH /core-service/kanbanCard/{cardId}/title with { "title": "..." }, and the same for description.
+async function patchKanbanCardText(
+  cardId: number,
+  field: "title" | "description",
+  value: string | null,
+): Promise<UpdateKanbanCardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/kanbanCard/${cardId}/${field}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [field]: value }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not save the card. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, card: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This card no longer exists. Please reload the page." };
+  }
+
+  // 400 covers an empty or too long title and a too long description.
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "The change was rejected.");
+    return { ok: false, message: `Could not save the card: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

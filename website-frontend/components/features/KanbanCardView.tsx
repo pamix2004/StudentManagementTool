@@ -7,7 +7,7 @@ import type { KanbanCard, KanbanCardPriority } from "@/lib/types";
 // Columns and cards share one DndContext, so their drag ids get a prefix to keep them apart.
 export const cardDndId = (cardId: number) => `card-${cardId}`;
 
-const PRIORITY_BADGE: Record<KanbanCardPriority, { label: string; className: string }> = {
+export const PRIORITY_BADGE: Record<KanbanCardPriority, { label: string; className: string }> = {
   low: { label: "Low", className: "border-green-600/30 bg-green-500/10 text-green-700" },
   medium: { label: "Medium", className: "border-amber-600/30 bg-amber-500/10 text-amber-700" },
   high: { label: "High", className: "border-red-600/30 bg-red-500/10 text-red-700" },
@@ -17,7 +17,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 // The date is read straight from the string instead of using Date, so the server and the browser
 // always print the same text (no time zone or locale differences that would break hydration).
-function formatDeadline(deadline: string) {
+export function formatDeadline(deadline: string) {
   const [datePart, timePart = ""] = deadline.split("T");
   const [year, month, day] = datePart.split("-").map(Number);
   return `${day} ${MONTHS[month - 1]} ${year}, ${timePart.slice(0, 5)}`;
@@ -51,7 +51,7 @@ export function KanbanCardView({ card, lifted = false }: { card: KanbanCard; lif
   );
 }
 
-export function SortableKanbanCard({ card }: { card: KanbanCard }) {
+export function SortableKanbanCard({ card, onOpen }: { card: KanbanCard; onOpen: (cardId: number) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: cardDndId(card.id),
   });
@@ -59,11 +59,23 @@ export function SortableKanbanCard({ card }: { card: KanbanCard }) {
   return (
     // While dragging, the card follows the pointer in the drag overlay, so this one stays
     // behind as a faded placeholder that shows where the card will be dropped.
+    // A click opens the card. dnd-kit swallows the click that ends a drag, so dropping a card does not open it.
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       {...attributes}
       {...listeners}
+      onClick={() => onOpen(card.id)}
+      // On the keyboard Enter opens the card and Space picks it up for dragging. During a keyboard
+      // drag Enter drops the card, so it is passed on to dnd-kit then instead.
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !isDragging) {
+          e.preventDefault();
+          onOpen(card.id);
+          return;
+        }
+        listeners?.onKeyDown?.(e);
+      }}
       className={`cursor-grab rounded-md focus-visible:outline-2 focus-visible:outline-accent ${isDragging ? "opacity-40" : ""}`}
     >
       <KanbanCardView card={card} />

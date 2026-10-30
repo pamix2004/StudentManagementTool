@@ -12,9 +12,12 @@ import { updateKanbanBoardTitle, type UpdateKanbanBoardTitleResult } from "@/lib
 import {
   createKanbanCard,
   moveKanbanCard,
+  updateKanbanCardDescription,
+  updateKanbanCardTitle,
   type CreateKanbanCardResult,
   type MoveKanbanCardResult,
   type NewKanbanCard,
+  type UpdateKanbanCardResult,
 } from "@/lib/api/kanbanCards";
 
 // Runs on the server so the auth cookie can be read and the backend URL stays hidden from the browser.
@@ -81,4 +84,21 @@ export async function moveKanbanCardAction(
   position: string,
 ): Promise<MoveKanbanCardResult> {
   return moveKanbanCard(cardId, kanbanColumnId, position);
+}
+
+export async function updateKanbanCardTitleAction(cardId: number, title: string): Promise<UpdateKanbanCardResult> {
+  const trimmedTitle = title.trim();
+  if (!trimmedTitle) {
+    return { ok: false, message: "The card needs a title." };
+  }
+
+  return updateKanbanCardTitle(cardId, trimmedTitle);
+}
+
+export async function updateKanbanCardDescriptionAction(
+  cardId: number,
+  description: string,
+): Promise<UpdateKanbanCardResult> {
+  // An empty description is sent as null, the same as "no description".
+  return updateKanbanCardDescription(cardId, description.trim() || null);
 }

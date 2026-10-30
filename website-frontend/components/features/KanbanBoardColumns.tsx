@@ -30,6 +30,7 @@ import { generateKeyBetween } from "fractional-indexing";
 import type { KanbanCard, KanbanColumn } from "@/lib/types";
 import { KanbanCardView, SortableKanbanCard, cardDndId } from "@/components/features/KanbanCardView";
 import AddKanbanCardForm from "@/components/features/AddKanbanCardForm";
+import KanbanCardDetails, { type KanbanCardTextChanges } from "@/components/features/KanbanCardDetails";
 import {
   createKanbanColumnAction,
   updateKanbanColumnPositionAction,
@@ -65,11 +66,13 @@ function SortableColumn({
   cards,
   onRenamed,
   onCardAdded,
+  onCardOpen,
 }: {
   column: KanbanColumn;
   cards: KanbanCard[];
   onRenamed: (columnId: number, title: string) => void;
   onCardAdded: (card: KanbanCard) => void;
+  onCardOpen: (cardId: number) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(column.title);
@@ -197,7 +200,7 @@ function SortableColumn({
       <SortableContext items={cards.map((c) => cardDndId(c.id))} strategy={verticalListSortingStrategy}>
         <ul className="flex flex-1 flex-col gap-2 overflow-y-auto p-3">
           {cards.map((card) => (
-            <SortableKanbanCard key={card.id} card={card} />
+            <SortableKanbanCard key={card.id} card={card} onOpen={onCardOpen} />
           ))}
           {cards.length === 0 && <li className="text-sm text-stone-500">No tasks</li>}
         </ul>
@@ -230,6 +233,8 @@ export default function KanbanBoardColumns({
   const [activeCardId, setActiveCardId] = useState<number | null>(null);
   // The cards as they were when the drag started, so a cancelled drag can undo the moves made during it.
   const cardsBeforeDrag = useRef<KanbanCard[]>([]);
+  // The card shown in the details dialog. Only the id is kept, so the dialog always shows the current card.
+  const [openCardId, setOpenCardId] = useState<number | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -432,10 +437,16 @@ export default function KanbanBoardColumns({
   }
 
   const activeCard = cards.find((c) => c.id === activeCardId) ?? null;
+  const openCard = cards.find((c) => c.id === openCardId) ?? null;
 
   // Only the title is replaced, so a position changed by a drag in the meantime is kept.
   function handleRenamed(columnId: number, title: string) {
     setOrderedColumns((current) => current.map((c) => (c.id === columnId ? { ...c, title } : c)));
+  }
+
+  // Only title/description are merged, so a column or position changed by a drag in the meantime is kept.
+  function handleCardTextChange(cardId: number, changes: KanbanCardTextChanges) {
+    setCards((current) => current.map((c) => (c.id === cardId ? { ...c, ...changes } : c)));
   }
 
   // Appending to the end of the list also puts the card at the end of its column.
@@ -468,6 +479,7 @@ export default function KanbanBoardColumns({
                 cards={cards.filter((c) => c.kanbanColumnId === column.id)}
                 onRenamed={handleRenamed}
                 onCardAdded={handleCardAdded}
+                onCardOpen={setOpenCardId}
               />
             ))}
 
@@ -519,6 +531,16 @@ export default function KanbanBoardColumns({
           {activeCard ? <KanbanCardView card={activeCard} lifted /> : null}
         </DragOverlay>
       </DndContext>
+
+      {/* Rendered outside the columns, so pressing the mouse inside the dialog cannot start dragging a card. */}
+      {openCard && (
+        <KanbanCardDetails
+          card={openCard}
+          columnTitle={orderedColumns.find((c) => c.id === openCard.kanbanColumnId)?.title ?? null}
+          onTextChange={handleCardTextChange}
+          onClose={() => setOpenCardId(null)}
+        />
+      )}
     </>
   );
 }
