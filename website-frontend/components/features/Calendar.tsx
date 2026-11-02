@@ -1,11 +1,11 @@
 "use client"
 
-import FullCalendar from "@fullcalendar/react";
+import dynamic from "next/dynamic";
 import themePlugin from "@fullcalendar/react/themes/monarch"; // YOUR THEME
 import dayGridPlugin from "@fullcalendar/react/daygrid";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
-import type { DateSelectInfo, EventDisplayInfo, EventInput } from "@fullcalendar/react";
+import type { CalendarOptions, DateSelectInfo, EventDisplayInfo, EventInput } from "@fullcalendar/react";
 import { useState } from "react";
 import AddCalendarEventModal, { NewCalendarEvent } from "@/components/features/AddCalendarEventModal";
 
@@ -14,6 +14,13 @@ import AddCalendarEventModal, { NewCalendarEvent } from "@/components/features/A
 import '@fullcalendar/react/skeleton.css'; // ALWAYS NEED SKELETON
 import '@fullcalendar/react/themes/monarch/theme.css'; // YOUR THEME
 import '@fullcalendar/react/themes/monarch/palettes/purple.css'; // YOUR THEME'S PALETTE
+
+// FullCalendar reads the current date (new Date()) while rendering, which Next.js does not allow
+// during server prerendering. It also should use the user's timezone, so render it only in the browser.
+const FullCalendar = dynamic<CalendarOptions>(() => import("@fullcalendar/react"), {
+  ssr: false,
+  loading: () => <p className="text-stone-500">Loading calendar...</p>,
+});
 
 export default function Calendar() {
   // 1. Create an array of event objects
