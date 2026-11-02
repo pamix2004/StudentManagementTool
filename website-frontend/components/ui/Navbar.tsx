@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
-import { isTokenNotExpired } from "@/lib/jwt";
 
 const navLinks = [
   { href: "/kanban-module", label: "Kanban" },
@@ -14,10 +13,12 @@ const navLinks = [
 ];
 
 async function UserStatus() {
+  // The refresh token cookie lives as long as the session (the access token cookie expires after minutes,
+  // and pages skipped by the middleware do not renew it), so its presence means the user is logged in.
+  // If the backend rejects it, the middleware logs the user out on the next protected page.
   const cookieStore = await cookies();
-  const token = cookieStore.get("auth_token")?.value;
 
-  if (token && isTokenNotExpired(token)) {
+  if (cookieStore.has("refresh_token")) {
     return (
       <div className="flex items-center gap-3">
         <span className="text-stone-800">Hello!</span>
