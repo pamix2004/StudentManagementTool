@@ -123,6 +123,57 @@ public class CalendarService {
         return calendarEventRepository.save(event);
     }
 
+    /**
+     * Attaches one of the user's tags to an event (adds a row to calendar_events_tags).
+     * If the tag is already attached nothing changes, so sending the same request twice is not an error.
+     * */
+    @Transactional
+    public CalendarEvent addTagToEvent(int userId, long eventId, long tagId){
+        User user = userUtility.getUserOrThrow(userId);
+        CalendarEvent event = getEventOfUserOrThrow(eventId, user);
+        //Also checks that the tag belongs to the user
+        Tag tag = getTagsOfUserOrThrow(List.of(tagId), user).get(0);
+
+        if(findEventTag(event, tagId) != null){
+            return event;
+        }
+
+        CalendarEventTag savedEventTag = calendarEventTagRepository.save(new CalendarEventTag(event, tag));
+        //Also added to the event itself, so the returned event already contains the new tag
+        event.getEventTags().add(savedEventTag);
+        return event;
+    }
+
+    /**
+     * Detaches a tag from an event (deletes its row from calendar_events_tags). The tag itself and the event stay.
+     * If the tag is not attached nothing changes, so sending the same request twice is not an error.
+     * */
+    @Transactional
+    public CalendarEvent removeTagFromEvent(int userId, long eventId, long tagId){
+        User user = userUtility.getUserOrThrow(userId);
+        CalendarEvent event = getEventOfUserOrThrow(eventId, user);
+
+        CalendarEventTag eventTag = findEventTag(event, tagId);
+        if(eventTag == null){
+            return event;
+        }
+
+        calendarEventTagRepository.delete(eventTag);
+        //Also removed from the event itself, so the returned event no longer contains the tag
+        event.getEventTags().remove(eventTag);
+        return event;
+    }
+
+    //Returns the row of calendar_events_tags that connects the event with the tag, or null when the tag is not attached
+    private CalendarEventTag findEventTag(CalendarEvent event, long tagId){
+        for (CalendarEventTag eventTag : event.getEventTags()) {
+            if(eventTag.getTag().getId() == tagId){
+                return eventTag;
+            }
+        }
+        return null;
+    }
+
     //Trims the description and turns an empty one into null, so "no description" is always stored the same way
     private String normalizeDescription(String description){
         if(description == null || description.isBlank()){

@@ -58,4 +58,21 @@ public class CalendarController {
 
         return new ResponseEntity<>(calendarEventMapper.toDto(event), HttpStatus.OK);
     }
+
+    //Called when the user picks one of their tags in the "Edit event" form. Returns the event with its new list of tags
+    //PUT because calling it again with the same tag changes nothing
+    @PutMapping(value = "/{eventId}/tags/{tagId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<CalendarEventDto> addTagToEvent(@RequestHeader("x-user-id") Integer userId, @PathVariable("eventId") Long eventId, @PathVariable("tagId") Long tagId){
+        CalendarEvent event = calendarService.addTagToEvent(userId, eventId, tagId);
+
+        return new ResponseEntity<>(calendarEventMapper.toDto(event), HttpStatus.OK);
+    }
+
+    //Called when the user clicks "x" on a tag of the event. Only removes the tag from this event, the tag itself is kept
+    @DeleteMapping(value = "/{eventId}/tags/{tagId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<CalendarEventDto> removeTagFromEvent(@RequestHeader("x-user-id") Integer userId, @PathVariable("eventId") Long eventId, @PathVariable("tagId") Long tagId){
+        CalendarEvent event = calendarService.removeTagFromEvent(userId, eventId, tagId);
+
+        return new ResponseEntity<>(calendarEventMapper.toDto(event), HttpStatus.OK);
+    }
 }

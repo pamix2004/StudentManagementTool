@@ -9,7 +9,7 @@ import type { CalendarApi, CalendarOptions, DateSelectInfo, DatesSetInfo, EventC
 import { useRef, useState } from "react";
 import AddCalendarEventModal, { NewCalendarEvent } from "@/components/features/AddCalendarEventModal";
 import EditCalendarEventModal, { EditedCalendarEvent } from "@/components/features/EditCalendarEventModal";
-import { createCalendarEventAction, getCalendarEventsAction, updateCalendarEventDetailsAction, updateCalendarEventTimeAction } from "@/app/calendar/actions";
+import { addTagToCalendarEventAction, createCalendarEventAction, getCalendarEventsAction, removeTagFromCalendarEventAction, updateCalendarEventDetailsAction, updateCalendarEventTimeAction } from "@/app/calendar/actions";
 import type { CreateCalendarEventResult, GetCalendarEventsResult, UpdateCalendarEventDetailsResult, UpdateCalendarEventResult } from "@/lib/api/calendar";
 import type { CalendarEvent as CalendarEventDto, Tag } from "@/lib/types";
 
@@ -212,6 +212,63 @@ export default function Calendar() {
     return null;
   }
 
+  // Attaches a tag to the event open in the edit modal. Returns an error message for the modal to show, or null.
+  async function handleAddTag(tagId: number): Promise<string | null> {
+    if (clickedEvent === null) {
+      return null;
+    }
+
+    let result: UpdateCalendarEventResult;
+    try {
+      result = await addTagToCalendarEventAction(Number(clickedEvent.id), tagId);
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not add the tag. Please try again." };
+    }
+    return applyTagChange(result);
+  }
+
+  // Detaches a tag from the event open in the edit modal. Returns an error message for the modal to show, or null.
+  async function handleRemoveTag(tagId: number): Promise<string | null> {
+    if (clickedEvent === null) {
+      return null;
+    }
+
+    let result: UpdateCalendarEventResult;
+    try {
+      result = await removeTagFromCalendarEventAction(Number(clickedEvent.id), tagId);
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not remove the tag. Please try again." };
+    }
+    return applyTagChange(result);
+  }
+
+  // After a tag was added or removed, shows the event's new tags both on the calendar and in the open modal.
+  function applyTagChange(result: UpdateCalendarEventResult): string | null {
+    if (!result.ok) {
+      return result.message;
+    }
+
+    const savedEvent = result.event;
+    replaceEvent(toEventInput(savedEvent));
+    // Only the tags are copied, so a title the user is still typing in the modal is not overwritten.
+    setClickedEvent(function (current: ClickedEvent | null): ClickedEvent | null {
+      // The modal was closed (or another event opened) before the response arrived.
+      if (current === null || current.id !== String(savedEvent.id)) {
+        return current;
+      }
+      return {
+        id: current.id,
+        title: current.title,
+        description: current.description,
+        timeLabel: current.timeLabel,
+        tags: savedEvent.tags,
+      };
+    });
+    return null;
+  }
+
   // FullCalendar calls this when the user drops a dragged event or finishes resizing one.
   // The calendar already shows the new time, so if saving fails the event is moved back.
   async function handleEventChange(info: EventChangeInfo) {
@@ -273,6 +330,8 @@ export default function Calendar() {
         timeLabel={clickedEvent.timeLabel}
         tags={clickedEvent.tags}
         onSave={handleEdit}
+        onAddTag={handleAddTag}
+        onRemoveTag={handleRemoveTag}
         onClose={() => setClickedEvent(null)}
       />
     );
@@ -281,7 +340,7 @@ export default function Calendar() {
   return (
     <>
       <p className="mb-2 text-sm text-stone-600">
-        Click or drag over the calendar to add an event. Click an event to edit it.
+        Click or drag over the calendar to add an event. Click an event to edit it or change its tags.
         {/* Kept on the same line so the calendar does not jump while loading. */}
         {loading && <span className="ml-2 text-stone-500">Loading events...</span>}
       </p>

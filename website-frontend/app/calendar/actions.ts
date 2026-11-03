@@ -1,8 +1,10 @@
 "use server";
 
 import {
+  addTagToCalendarEvent,
   createCalendarEvent,
   getCalendarEvents,
+  removeTagFromCalendarEvent,
   updateCalendarEventDetails,
   updateCalendarEventTime,
   type CreateCalendarEventResult,
@@ -17,7 +19,7 @@ export async function getCalendarEventsAction(start: string, end: string): Promi
   return getCalendarEvents(start, end);
 }
 
-// The user's tags, offered in the "New event" modal.
+// The user's tags, offered in the "New event" and "Edit event" modals.
 export async function getTagsAction(): Promise<GetTagsResult> {
   return getTags();
 }
@@ -58,4 +60,12 @@ export async function updateCalendarEventDetailsAction(
   }
 
   return updateCalendarEventDetails(eventId, trimmedTitle, description.trim());
+}
+
+export async function addTagToCalendarEventAction(eventId: number, tagId: number): Promise<UpdateCalendarEventResult> {
+  return addTagToCalendarEvent(eventId, tagId);
+}
+
+export async function removeTagFromCalendarEventAction(eventId: number, tagId: number): Promise<UpdateCalendarEventResult> {
+  return removeTagFromCalendarEvent(eventId, tagId);
 }

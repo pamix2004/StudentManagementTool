@@ -164,3 +164,54 @@ export async function updateCalendarEventDetails(
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+// Attaches one of the user's tags to an event and returns the event with its new list of tags.
+// PUT /core-service/calendar/{eventId}/tags/{tagId} (no body). Adding a tag that is already attached is not an error.
+export async function addTagToCalendarEvent(eventId: number, tagId: number): Promise<UpdateCalendarEventResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/calendar/${eventId}/tags/${tagId}`, { method: "PUT" });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not add the tag. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, event: await response.json() };
+  }
+
+  // 404 means either the event or the tag does not exist any more, the backend message says which one.
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please reload the page.");
+    return { ok: false, message: `Could not add the tag: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+// Removes a tag from an event (the tag itself is kept) and returns the event with its new list of tags.
+// DELETE /core-service/calendar/{eventId}/tags/{tagId}. Removing a tag that is not attached is not an error.
+export async function removeTagFromCalendarEvent(eventId: number, tagId: number): Promise<UpdateCalendarEventResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/calendar/${eventId}/tags/${tagId}`, { method: "DELETE" });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not remove the tag. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, event: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This event no longer exists. Please reload the page." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please reload the page.");
+    return { ok: false, message: `Could not remove the tag: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
