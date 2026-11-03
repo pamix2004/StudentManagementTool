@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.*;
 import pawel.michon.timeManagement.core_service.dto.AddTagDTO;
 import pawel.michon.timeManagement.core_service.dto.TagDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateTagNameDto;
 import pawel.michon.timeManagement.core_service.entity.Tag;
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.mapper.TagMapper;
@@ -47,6 +48,15 @@ public class TagController {
                                          @RequestBody AddTagDTO tagData) {
         tagService.addTag(userId, tagData);
         return new ResponseEntity<>("Tag created", HttpStatus.CREATED);
+    }
+
+    //Called when the user renames a tag on the tags page. Returns the tag with its new name
+    @PatchMapping(value = "/{tagId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<TagDto> updateTagName(@RequestHeader("x-user-id") Integer userId,
+                                                @PathVariable("tagId") Long tagId,
+                                                @RequestBody UpdateTagNameDto nameDto) {
+        Tag tag = tagService.updateTagName(userId, tagId, nameDto);
+        return new ResponseEntity<>(tagMapper.toDto(tag), HttpStatus.OK);
     }
 
 

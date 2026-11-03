@@ -18,5 +18,8 @@ public interface TagRepository extends JpaRepository<Tag, Long> {
 
     Optional<Tag> findByNameAndUserId(String name, int userId);
 
+    //Finds the tag only if it belongs to the user, used before changing a tag
+    Optional<Tag> findByIdAndUserId(Long id, int userId);
+
     boolean existsByNameAndUserId(String name, int userId);
 }

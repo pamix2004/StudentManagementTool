@@ -6,9 +6,11 @@ const navLinks = [
   { href: "/kanban-module", label: "Kanban" },
   { href: "/pomodoro", label: "Pomodoro" },
   { href: "/notes", label: "Notes" },
+  { href: "/tags", label: "Tags" },
   { href: "/flashcards", label: "Flashcards" },
   { href: "/statistics", label: "Statistics" },
   { href: "/test", label: "Test API" },
+  { href: "/calendar", label: "Calendar" },
   { href: "/testForAuthenticatedUser", label: "Test Auth API" },
 ];
 
