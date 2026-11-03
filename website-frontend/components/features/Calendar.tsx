@@ -5,11 +5,12 @@ import themePlugin from "@fullcalendar/react/themes/monarch"; // YOUR THEME
 import dayGridPlugin from "@fullcalendar/react/daygrid";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
-import type { CalendarApi, CalendarOptions, DateSelectInfo, DatesSetInfo, EventChangeInfo, EventDisplayInfo, EventInput } from "@fullcalendar/react";
+import type { CalendarApi, CalendarOptions, DateSelectInfo, DatesSetInfo, EventChangeInfo, EventClickInfo, EventDisplayInfo, EventInput } from "@fullcalendar/react";
 import { useRef, useState } from "react";
 import AddCalendarEventModal, { NewCalendarEvent } from "@/components/features/AddCalendarEventModal";
-import { getCalendarEventsAction, updateCalendarEventTimeAction } from "@/app/calendar/actions";
-import type { GetCalendarEventsResult, UpdateCalendarEventResult } from "@/lib/api/calendar";
+import EditCalendarEventModal, { EditedCalendarEvent } from "@/components/features/EditCalendarEventModal";
+import { createCalendarEventAction, getCalendarEventsAction, updateCalendarEventDetailsAction, updateCalendarEventTimeAction } from "@/app/calendar/actions";
+import type { CreateCalendarEventResult, GetCalendarEventsResult, UpdateCalendarEventDetailsResult, UpdateCalendarEventResult } from "@/lib/api/calendar";
 import type { CalendarEvent as CalendarEventDto } from "@/lib/types";
 
 
@@ -25,9 +26,16 @@ const FullCalendar = dynamic<CalendarOptions>(() => import("@fullcalendar/react"
   loading: () => <p className="text-stone-500">Loading calendar...</p>,
 });
 
+// The values of a clicked event that the edit modal needs.
+type ClickedEvent = {
+  id: string;
+  title: string;
+  description: string;
+  timeLabel: string;
+};
+
 export default function Calendar() {
   // Events of the range the user is currently looking at, loaded from the backend.
-  // Events added with the modal live only in this state for now, they are not sent to the backend yet.
   const [events, setEvents] = useState<EventInput[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +43,8 @@ export default function Calendar() {
   const latestRequest = useRef(0);
   // The time range the user selected on the calendar. While it is set, the modal is open.
   const [selection, setSelection] = useState<DateSelectInfo | null>(null);
+  // The event the user clicked on. While it is set, the edit modal is open.
+  const [clickedEvent, setClickedEvent] = useState<ClickedEvent | null>(null);
   // Which week is shown, relative to the current one: -1 = last week, 0 = this week, 1 = next week.
   // null when the prev / next arrows moved further away, then no week button is highlighted.
   const [weekOffset, setWeekOffset] = useState<number | null>(0);
@@ -110,23 +120,93 @@ export default function Calendar() {
     setSelection(null);
   }
 
-  function handleAdd({ title, description }: NewCalendarEvent) {
-    if (!selection) return;
-    setEvents((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        title,
-        start: selection.start,
-        end: selection.end,
-        allDay: selection.allDay,
-        // Unknown fields end up in event.extendedProps.
-        description,
-        // Not in the backend yet, so moving it must not send a request.
-        localOnly: true,
-      },
-    ]);
+  // Saves the new event in the backend. Returns an error message for the modal to show,
+  // or null when the event was saved (then the modal is closed).
+  async function handleAdd(newEvent: NewCalendarEvent): Promise<string | null> {
+    if (selection === null) {
+      return null;
+    }
+
+    let result: CreateCalendarEventResult;
+    try {
+      result = await createCalendarEventAction(
+        newEvent.title,
+        newEvent.description,
+        toLocalDateTime(selection.start),
+        toLocalDateTime(selection.end),
+        selection.allDay,
+      );
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not save the event. Please try again." };
+    }
+
+    if (!result.ok) {
+      return result.message;
+    }
+
+    // The saved event comes back with the id from the database, so it can be dragged right away.
+    const savedEvent = toEventInput(result.event);
+    setEvents(function (current: EventInput[]): EventInput[] {
+      const updated: EventInput[] = [];
+      for (const item of current) {
+        updated.push(item);
+      }
+      updated.push(savedEvent);
+      return updated;
+    });
     closeModal();
+    return null;
+  }
+
+  // FullCalendar calls this when the user clicks an existing event. The values are copied out,
+  // because FullCalendar's event object is replaced whenever the events list changes.
+  function handleEventClick(info: EventClickInfo) {
+    const event = info.event;
+    if (event.start === null || event.end === null) {
+      return;
+    }
+
+    let description = "";
+    if (typeof event.extendedProps.description === "string") {
+      description = event.extendedProps.description;
+    }
+
+    setClickedEvent({
+      id: event.id,
+      title: event.title,
+      description: description,
+      timeLabel: formatTimeRange(event.start, event.end, event.allDay),
+    });
+  }
+
+  // Saves the new title and description in the backend. Returns an error message for the modal
+  // to show, or null when the changes were saved (then the modal is closed).
+  async function handleEdit(editedEvent: EditedCalendarEvent): Promise<string | null> {
+    if (clickedEvent === null) {
+      return null;
+    }
+
+    let result: UpdateCalendarEventDetailsResult;
+    try {
+      result = await updateCalendarEventDetailsAction(
+        Number(clickedEvent.id),
+        editedEvent.title,
+        editedEvent.description,
+      );
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not save the event. Please try again." };
+    }
+
+    if (!result.ok) {
+      return result.message;
+    }
+
+    // The saved event comes back from the backend, so the calendar shows exactly what was stored.
+    replaceEvent(toEventInput(result.event));
+    setClickedEvent(null);
+    return null;
   }
 
   // FullCalendar calls this when the user drops a dragged event or finishes resizing one.
@@ -138,19 +218,6 @@ export default function Calendar() {
     // Cannot happen with forceEventDuration turned on, but the types allow null.
     if (start === null || end === null) {
       info.revert();
-      return;
-    }
-
-    if (event.extendedProps.localOnly === true) {
-      replaceEvent({
-        id: event.id,
-        title: event.title,
-        start: start,
-        end: end,
-        allDay: event.allDay,
-        description: event.extendedProps.description,
-        localOnly: true,
-      });
       return;
     }
 
@@ -192,10 +259,25 @@ export default function Calendar() {
     });
   }
 
+  let editModal = null;
+  if (clickedEvent !== null) {
+    editModal = (
+      <EditCalendarEventModal
+        // A new key for every event, so the form starts with that event's values.
+        key={clickedEvent.id}
+        initialTitle={clickedEvent.title}
+        initialDescription={clickedEvent.description}
+        timeLabel={clickedEvent.timeLabel}
+        onSave={handleEdit}
+        onClose={() => setClickedEvent(null)}
+      />
+    );
+  }
+
   return (
     <>
       <p className="mb-2 text-sm text-stone-600">
-        Click or drag over the calendar to add an event.
+        Click or drag over the calendar to add an event. Click an event to edit it.
         {/* Kept on the same line so the calendar does not jump while loading. */}
         {loading && <span className="ml-2 text-stone-500">Loading events...</span>}
       </p>
@@ -221,14 +303,16 @@ export default function Calendar() {
         forceEventDuration={true}
         selectable={true}
         select={setSelection}
+        eventClick={handleEventClick}
       />
       {selection && (
         <AddCalendarEventModal
-          timeLabel={formatSelection(selection)}
+          timeLabel={formatTimeRange(selection.start, selection.end, selection.allDay)}
           onAdd={handleAdd}
           onClose={closeModal}
         />
       )}
+      {editModal}
     </>
   );
 }
@@ -274,7 +358,7 @@ function toEventInput(event: CalendarEventDto): EventInput {
 }
 
 // e.g. "Oct 30, 2026, 10:00 AM – 11:30 AM" or "Oct 30, 2026, all day".
-function formatSelection({ start, end, allDay }: DateSelectInfo) {
+function formatTimeRange(start: Date, end: Date, allDay: boolean): string {
   if (allDay) {
     // For all-day selections the end is exclusive: selecting only Oct 30 gives end = Oct 31.
     const lastDay = new Date(end.getTime() - 1);
@@ -297,7 +381,6 @@ function renderEventContent(eventInfo: EventDisplayInfo) {
     <>
     <div style={
       {
-        backgroundColor:"red",
         display:"block",
         width:"100%",
         height:"100%"

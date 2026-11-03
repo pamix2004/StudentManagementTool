@@ -17,21 +17,42 @@ export default function AddCalendarEventModal({
 }: {
   // The selected time range, already formatted for display.
   timeLabel: string;
-  onAdd: (event: NewCalendarEvent) => void;
+  // Saves the event. Resolves to an error message, or to null when saving worked.
+  onAdd: (event: NewCalendarEvent) => Promise<string | null>;
   onClose: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // True while the request is running, so the event cannot be submitted twice.
+  const [saving, setSaving] = useState(false);
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (saving) {
+      return;
+    }
     const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
+    if (trimmedTitle.length === 0) {
       setError("The event needs a title.");
       return;
     }
-    onAdd({ title: trimmedTitle, description: description.trim() });
+
+    setSaving(true);
+    setError(null);
+    const errorMessage = await onAdd({ title: trimmedTitle, description: description.trim() });
+    // On success the parent closes the modal, so the state only has to be updated after an error.
+    if (errorMessage !== null) {
+      setError(errorMessage);
+      setSaving(false);
+    }
+  }
+
+  let submitLabel: string;
+  if (saving) {
+    submitLabel = "Saving...";
+  } else {
+    submitLabel = "Add event";
   }
 
   return (
@@ -84,9 +105,10 @@ export default function AddCalendarEventModal({
           </button>
           <button
             type="submit"
-            className="rounded-md bg-accent px-2.5 py-1 text-sm text-white transition-colors duration-200 hover:bg-accent-hover"
+            disabled={saving}
+            className="rounded-md bg-accent px-2.5 py-1 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Add event
+            {submitLabel}
           </button>
         </div>
       </form>

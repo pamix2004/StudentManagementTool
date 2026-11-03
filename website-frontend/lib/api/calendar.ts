@@ -38,6 +38,53 @@ export async function getCalendarEvents(start: string, end: string): Promise<Get
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
+export type CreateCalendarEventResult =
+  | { ok: true; event: CalendarEvent }
+  | { ok: false; message: string };
+
+// Saves a new event and returns it with the id given by the database.
+// POST /core-service/calendar with { "title": "...", "description": "...", "startTime": "...", "endTime": "...", "allDay": false }
+export async function createCalendarEvent(
+  title: string,
+  description: string,
+  startTime: string,
+  endTime: string,
+  allDay: boolean,
+): Promise<CreateCalendarEventResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/calendar`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: title,
+        description: description,
+        startTime: startTime,
+        endTime: endTime,
+        allDay: allDay,
+      }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not save the event. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, event: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "User not found." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please check the entered event.");
+    return { ok: false, message: `Could not save the event: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
 export type UpdateCalendarEventResult =
   | { ok: true; event: CalendarEvent }
   | { ok: false; message: string };
@@ -73,6 +120,45 @@ export async function updateCalendarEventTime(
   if (response.status >= 400 && response.status < 500) {
     const reason = await readErrorMessage(response, "The new time was rejected.");
     return { ok: false, message: `Could not save the new time: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+export type UpdateCalendarEventDetailsResult =
+  | { ok: true; event: CalendarEvent }
+  | { ok: false; message: string };
+
+// Saves the new title and description of an event, edited in the "Edit event" modal.
+// PATCH /core-service/calendar/{eventId} with { "title": "...", "description": "..." }
+export async function updateCalendarEventDetails(
+  eventId: number,
+  title: string,
+  description: string,
+): Promise<UpdateCalendarEventDetailsResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/calendar/${eventId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: title, description: description }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not save the event. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, event: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This event no longer exists. Please reload the page." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please check the entered event.");
+    return { ok: false, message: `Could not save the event: ${reason}` };
   }
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
