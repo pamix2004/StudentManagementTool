@@ -32,3 +32,13 @@ export type LoginDto = {
   refresh_token: string;
   access_token: string;
 };
+
+// startTime / endTime are local date-times without a timezone, e.g. "2026-11-02T10:00:00".
+export type CalendarEvent = {
+  id: number;
+  title: string;
+  description: string | null;
+  startTime: string;
+  endTime: string;
+  allDay: boolean;
+};
