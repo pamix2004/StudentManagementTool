@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import Modal from "@/components/ui/Modal";
+import type { Tag } from "@/lib/types";
 
 export type EditedCalendarEvent = { title: string; description: string };
 
@@ -14,6 +15,7 @@ export default function EditCalendarEventModal({
   initialTitle,
   initialDescription,
   timeLabel,
+  tags,
   onSave,
   onClose,
 }: {
@@ -21,6 +23,8 @@ export default function EditCalendarEventModal({
   initialDescription: string;
   // The event's time range, already formatted for display.
   timeLabel: string;
+  // Tags attached to the event. Only shown here, they cannot be changed yet.
+  tags: Tag[];
   // Saves the changes. Resolves to an error message, or to null when saving worked.
   onSave: (event: EditedCalendarEvent) => Promise<string | null>;
   onClose: () => void;
@@ -58,6 +62,23 @@ export default function EditCalendarEventModal({
       <p role="alert" className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
         {error}
       </p>
+    );
+  }
+
+  let tagsContent;
+  if (tags.length === 0) {
+    tagsContent = <p className="text-sm text-stone-500">No tags.</p>;
+  } else {
+    tagsContent = (
+      <ul className="flex flex-wrap gap-1.5">
+        {tags.map(function (tag) {
+          return (
+            <li key={tag.id} className="rounded-md border border-peach bg-sand px-2 py-0.5 text-sm text-stone-800">
+              {tag.name}
+            </li>
+          );
+        })}
+      </ul>
     );
   }
 
@@ -102,6 +123,11 @@ export default function EditCalendarEventModal({
             className={`${inputClass} resize-y`}
           />
         </label>
+
+        <div className="flex flex-col gap-1">
+          <p className="text-sm text-stone-600">Tags</p>
+          {tagsContent}
+        </div>
 
         <div className="flex justify-end gap-2">
           <button

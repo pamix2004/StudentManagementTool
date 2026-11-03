@@ -5,6 +5,8 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Getter
@@ -34,4 +36,9 @@ public class CalendarEvent {
 
     @Column(name = "all_day", nullable = false)
     private boolean allDay = false;
+
+    //Rows of calendar_events_tags that point to this event. mappedBy means CalendarEventTag owns the relation,
+    //so this list does not add any column to calendar_events
+    @OneToMany(mappedBy = "calendarEvent")
+    private List<CalendarEventTag> eventTags = new ArrayList<>();
 }

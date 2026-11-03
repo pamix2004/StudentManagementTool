@@ -43,13 +43,15 @@ export type CreateCalendarEventResult =
   | { ok: false; message: string };
 
 // Saves a new event and returns it with the id given by the database.
-// POST /core-service/calendar with { "title": "...", "description": "...", "startTime": "...", "endTime": "...", "allDay": false }
+// POST /core-service/calendar with
+// { "title": "...", "description": "...", "startTime": "...", "endTime": "...", "allDay": false, "tagIds": [1, 2] }
 export async function createCalendarEvent(
   title: string,
   description: string,
   startTime: string,
   endTime: string,
   allDay: boolean,
+  tagIds: number[],
 ): Promise<CreateCalendarEventResult> {
   let response: Response;
   try {
@@ -62,6 +64,7 @@ export async function createCalendarEvent(
         startTime: startTime,
         endTime: endTime,
         allDay: allDay,
+        tagIds: tagIds,
       }),
     });
   } catch (err) {
@@ -73,10 +76,8 @@ export async function createCalendarEvent(
     return { ok: true, event: await response.json() };
   }
 
-  if (response.status === 404) {
-    return { ok: false, message: "User not found." };
-  }
-
+  // 404 is also returned when one of the tags does not exist (e.g. it was deleted in the meantime),
+  // so the message from the backend is shown together with the 400 errors below.
   if (response.status >= 400 && response.status < 500) {
     const reason = await readErrorMessage(response, "Please check the entered event.");
     return { ok: false, message: `Could not save the event: ${reason}` };

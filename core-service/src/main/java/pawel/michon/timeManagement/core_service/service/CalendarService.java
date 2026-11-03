@@ -9,12 +9,19 @@ import pawel.michon.timeManagement.core_service.dto.CreateCalendarEventDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateCalendarEventDetailsDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateCalendarEventTimeDto;
 import pawel.michon.timeManagement.core_service.entity.CalendarEvent;
+import pawel.michon.timeManagement.core_service.entity.CalendarEventTag;
+import pawel.michon.timeManagement.core_service.entity.Tag;
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.repository.CalendarEventRepository;
+import pawel.michon.timeManagement.core_service.repository.CalendarEventTagRepository;
+import pawel.michon.timeManagement.core_service.repository.TagRepository;
 import pawel.michon.timeManagement.core_service.util.UserUtility;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class CalendarService {
@@ -22,6 +29,10 @@ public class CalendarService {
     UserUtility userUtility;
     @Autowired
     CalendarEventRepository calendarEventRepository;
+    @Autowired
+    CalendarEventTagRepository calendarEventTagRepository;
+    @Autowired
+    TagRepository tagRepository;
 
     //The biggest calendar view (month) shows about 6 weeks, a year is a safe upper limit for one request
     private static final int MAX_RANGE_DAYS = 366;
@@ -42,8 +53,10 @@ public class CalendarService {
     }
 
     /**
-     * Creates a new event of the user. An empty description is stored as null.
+     * Creates a new event of the user together with its tags. An empty description is stored as null.
+     * Transactional, so the event is not saved when attaching one of the tags fails.
      * */
+    @Transactional
     public CalendarEvent createEvent(int userId, CreateCalendarEventDto createDto){
         User user = userUtility.getUserOrThrow(userId);
 
@@ -53,6 +66,7 @@ public class CalendarService {
         if(createDto.allDay() == null){
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "allDay is missing");
         }
+        List<Tag> tags = getTagsOfUserOrThrow(createDto.tagIds(), user);
 
         CalendarEvent event = new CalendarEvent();
         event.setUser(user);
@@ -61,7 +75,15 @@ public class CalendarService {
         event.setStartTime(createDto.startTime());
         event.setEndTime(createDto.endTime());
         event.setAllDay(createDto.allDay());
-        return calendarEventRepository.save(event);
+        //Saved first, because the rows in calendar_events_tags need the id given by the database
+        CalendarEvent savedEvent = calendarEventRepository.save(event);
+
+        for (Tag tag : tags) {
+            CalendarEventTag savedEventTag = calendarEventTagRepository.save(new CalendarEventTag(savedEvent, tag));
+            //Also added to the event itself, so the returned event already contains its tags
+            savedEvent.getEventTags().add(savedEventTag);
+        }
+        return savedEvent;
     }
 
     /**
@@ -107,6 +129,28 @@ public class CalendarService {
             return null;
         }
         return description.trim();
+    }
+
+    //Every tag has to exist and belong to the user, so nobody can attach tags of other users. Duplicate ids are ignored.
+    private List<Tag> getTagsOfUserOrThrow(List<Long> tagIds, User user){
+        if(tagIds == null || tagIds.isEmpty()){
+            return new ArrayList<>();
+        }
+
+        Set<Long> uniqueTagIds = new HashSet<>();
+        for (Long tagId : tagIds) {
+            if(tagId == null){
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tag id cannot be null");
+            }
+            uniqueTagIds.add(tagId);
+        }
+
+        List<Tag> tags = tagRepository.findByIdInAndUserId(uniqueTagIds, user.getId());
+        //The same 404 for a missing tag and someone else's tag, like for events
+        if(tags.size() != uniqueTagIds.size()){
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tag not found or you don't have access to it");
+        }
+        return tags;
     }
 
     //The same 404 for a missing event and someone else's event, so nobody can probe ids of other users

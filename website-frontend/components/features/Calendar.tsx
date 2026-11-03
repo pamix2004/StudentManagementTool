@@ -11,7 +11,7 @@ import AddCalendarEventModal, { NewCalendarEvent } from "@/components/features/A
 import EditCalendarEventModal, { EditedCalendarEvent } from "@/components/features/EditCalendarEventModal";
 import { createCalendarEventAction, getCalendarEventsAction, updateCalendarEventDetailsAction, updateCalendarEventTimeAction } from "@/app/calendar/actions";
 import type { CreateCalendarEventResult, GetCalendarEventsResult, UpdateCalendarEventDetailsResult, UpdateCalendarEventResult } from "@/lib/api/calendar";
-import type { CalendarEvent as CalendarEventDto } from "@/lib/types";
+import type { CalendarEvent as CalendarEventDto, Tag } from "@/lib/types";
 
 
 // stylesheets
@@ -32,6 +32,7 @@ type ClickedEvent = {
   title: string;
   description: string;
   timeLabel: string;
+  tags: Tag[];
 };
 
 export default function Calendar() {
@@ -135,6 +136,7 @@ export default function Calendar() {
         toLocalDateTime(selection.start),
         toLocalDateTime(selection.end),
         selection.allDay,
+        newEvent.tagIds,
       );
     } catch {
       // The action itself failed, e.g. the Next.js server cannot be reached.
@@ -177,6 +179,7 @@ export default function Calendar() {
       title: event.title,
       description: description,
       timeLabel: formatTimeRange(event.start, event.end, event.allDay),
+      tags: getEventTags(event.extendedProps),
     });
   }
 
@@ -268,6 +271,7 @@ export default function Calendar() {
         initialTitle={clickedEvent.title}
         initialDescription={clickedEvent.description}
         timeLabel={clickedEvent.timeLabel}
+        tags={clickedEvent.tags}
         onSave={handleEdit}
         onClose={() => setClickedEvent(null)}
       />
@@ -354,7 +358,17 @@ function toEventInput(event: CalendarEventDto): EventInput {
     allDay: event.allDay,
     // Unknown fields end up in event.extendedProps.
     description: event.description,
+    tags: event.tags,
   };
+}
+
+// extendedProps is typed as "any" by FullCalendar, so the tags are checked before they are used.
+function getEventTags(extendedProps: Record<string, unknown>): Tag[] {
+  const tags = extendedProps.tags;
+  if (Array.isArray(tags)) {
+    return tags;
+  }
+  return [];
 }
 
 // e.g. "Oct 30, 2026, 10:00 AM – 11:30 AM" or "Oct 30, 2026, all day".
@@ -375,24 +389,25 @@ function formatTimeRange(start: Date, end: Date, allDay: boolean): string {
   return `${startLabel} – ${endLabel}`;
 }
 
+// Draws an event block on the calendar: time, title and the names of its tags.
+// Long text is cut off with "...", the full details are shown after clicking the event.
 function renderEventContent(eventInfo: EventDisplayInfo) {
-  console.log(eventInfo);
+  const tags = getEventTags(eventInfo.event.extendedProps);
+
+  let tagsLine = null;
+  if (tags.length > 0) {
+    const tagNames: string[] = [];
+    for (const tag of tags) {
+      tagNames.push(tag.name);
+    }
+    tagsLine = <div className="truncate text-xs opacity-90">{tagNames.join(", ")}</div>;
+  }
+
   return (
-    <>
-    <div style={
-      {
-        display:"block",
-        width:"100%",
-        height:"100%"
-      }
-    }>
-      <b>{eventInfo.event.extendedProps.test}</b>
-      <i>{eventInfo.event.title}</i>
-      <i>{eventInfo.event.extendedProps.test}</i>
-      
+    <div className="h-full w-full overflow-hidden px-0.5">
+      <div className="truncate text-xs">{eventInfo.timeText}</div>
+      <div className="truncate font-medium">{eventInfo.event.title}</div>
+      {tagsLine}
     </div>
-    </>
   );
 }
-
-

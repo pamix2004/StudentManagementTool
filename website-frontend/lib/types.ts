@@ -41,4 +41,12 @@ export type CalendarEvent = {
   startTime: string;
   endTime: string;
   allDay: boolean;
+  // Sorted by name by the backend.
+  tags: Tag[];
+};
+
+// Mirrors TagDto from the backend. Tags belong to one user.
+export type Tag = {
+  id: number;
+  name: string;
 };
