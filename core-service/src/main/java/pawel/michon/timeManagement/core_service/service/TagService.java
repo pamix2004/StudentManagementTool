@@ -71,6 +71,19 @@ public class TagService {
         return tagRepository.save(tag);
     }
 
+    /**
+     * Deletes one of the user's tags.
+     * A tag of another user is treated as not found, so it is not revealed that the id exists.
+     * */
+    @Transactional
+    public void deleteTag(Integer userId, Long tagId) {
+        User user = getUserOrThrow(userId);
+        Tag tag = tagRepository.findByIdAndUserId(tagId, user.getId()).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Tag not found or you don't have access to it"));
+
+        tagRepository.delete(tag);
+    }
+
     private User getUserOrThrow(Integer userId) {
         return userRepository.findById(userId).orElseThrow(() -> new ResponseStatusException(
                 HttpStatus.NOT_FOUND, "User with given id does not exist"));

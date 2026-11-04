@@ -59,5 +59,13 @@ public class TagController {
         return new ResponseEntity<>(tagMapper.toDto(tag), HttpStatus.OK);
     }
 
+    //Called when the user deletes a tag on the tags page
+    @DeleteMapping("/{tagId}")
+    public ResponseEntity<Void> deleteTag(@RequestHeader("x-user-id") Integer userId,
+                                          @PathVariable("tagId") Long tagId) {
+        tagService.deleteTag(userId, tagId);
+        return ResponseEntity.noContent().build();
+    }
+
 
 }

@@ -5,6 +5,8 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Getter
@@ -37,4 +39,9 @@ public class KanbanCard {
 
     @Column(name = "position", length = 255, nullable = false)
     private String position;
+
+    //Rows of kanban_cards_tags that point to this card. mappedBy means KanbanCardTag owns the relation,
+    //so this list does not add any column to kanban_cards
+    @OneToMany(mappedBy = "kanbanCard", cascade = CascadeType.REMOVE)
+    private List<KanbanCardTag> cardTags = new ArrayList<>();
 }
