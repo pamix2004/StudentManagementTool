@@ -43,11 +43,12 @@ public class TagController {
         return new ResponseEntity<>(listTagDto, HttpStatus.OK);
     }
 
-    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<String> addTag(@RequestHeader("x-user-id") Integer userId,
+    //Called when the user adds a tag on the tags page. Returns the created tag, so the client gets its id
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<TagDto> addTag(@RequestHeader("x-user-id") Integer userId,
                                          @RequestBody AddTagDTO tagData) {
-        tagService.addTag(userId, tagData);
-        return new ResponseEntity<>("Tag created", HttpStatus.CREATED);
+        Tag tag = tagService.addTag(userId, tagData);
+        return new ResponseEntity<>(tagMapper.toDto(tag), HttpStatus.CREATED);
     }
 
     //Called when the user renames a tag on the tags page. Returns the tag with its new name

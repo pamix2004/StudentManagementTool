@@ -5,6 +5,7 @@
 
 import { KeyboardEvent, SubmitEvent, useState } from "react";
 import { deleteTagAction, updateTagNameAction } from "@/app/tags/actions";
+import CreateTag from "@/components/features/CreateTag";
 import type { Tag } from "@/lib/types";
 
 const secondaryButtonClass =
@@ -14,6 +15,15 @@ const primaryButtonClass =
 
 export default function TagsList({ tags }: { tags: Tag[] }) {
   const [tagList, setTagList] = useState<Tag[]>(tags);
+
+  function handleCreated(newTag: Tag): void {
+    const updated: Tag[] = [];
+    for (const tag of tagList) {
+      updated.push(tag);
+    }
+    updated.push(newTag);
+    setTagList(updated);
+  }
 
   function handleRenamed(updatedTag: Tag): void {
     const updated: Tag[] = [];
@@ -37,16 +47,24 @@ export default function TagsList({ tags }: { tags: Tag[] }) {
     setTagList(updated);
   }
 
+  let list;
   if (tagList.length === 0) {
-    return <p className="text-stone-500">No tags yet.</p>;
+    list = <p className="text-stone-500">No tags yet.</p>;
+  } else {
+    list = (
+      <ul className="divide-y divide-peach rounded-md border border-peach bg-sand">
+        {tagList.map(function (tag) {
+          return <TagRow key={tag.id} tag={tag} onRenamed={handleRenamed} onDeleted={handleDeleted} />;
+        })}
+      </ul>
+    );
   }
 
   return (
-    <ul className="divide-y divide-peach rounded-md border border-peach bg-sand">
-      {tagList.map(function (tag) {
-        return <TagRow key={tag.id} tag={tag} onRenamed={handleRenamed} onDeleted={handleDeleted} />;
-      })}
-    </ul>
+    <div>
+      <CreateTag onCreated={handleCreated} />
+      {list}
+    </div>
   );
 }
 

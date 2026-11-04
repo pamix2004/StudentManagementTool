@@ -9,6 +9,7 @@ import pawel.michon.timeManagement.core_service.dto.AddKanbanDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.repository.KanbanRepository;
+import pawel.michon.timeManagement.core_service.util.KanbanUtility;
 import pawel.michon.timeManagement.core_service.util.UserUtility;
 
 import java.util.List;
@@ -20,6 +21,8 @@ public class KanbanService {
     UserUtility userUtility;
     @Autowired
     KanbanRepository kanbanRepository;
+    @Autowired
+    KanbanUtility kanbanUtility;
 
     public List<Kanban> getKanbanBoards(int userId){
         User user =  userUtility.getUserOrThrow(userId);
@@ -28,7 +31,8 @@ public class KanbanService {
 
     public Kanban getSingleKanbanBoard(int userId, int kanbanBoard){
         User user =  userUtility.getUserOrThrow(userId);
-        return kanbanRepository.findById(kanbanBoard).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND, "Cannot fetch data for given kanban board"));
+        //Throws 404 if the board doesn't exist or belongs to someone else
+        return kanbanUtility.getOwnedKanbanOrThrow(kanbanBoard, user);
     }
 
     @Transactional

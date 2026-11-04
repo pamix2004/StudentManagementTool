@@ -19,9 +19,6 @@ export default function TagsPage() {
       <Suspense fallback={<p className="text-stone-600">Loading...</p>}>
         <Tags />
       </Suspense>
-
-      
-
     </div>
   );
 }

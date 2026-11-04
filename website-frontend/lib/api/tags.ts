@@ -4,7 +4,7 @@ import type { Tag } from "@/lib/types";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
-export type GetTagsResult =
+export type  GetTagsResult =
   | { ok: true; tags: Tag[] }
   | { ok: false; message: string };
 
@@ -30,6 +30,45 @@ export async function getTags(): Promise<GetTagsResult> {
   }
 
   return { ok: false, message: "Could not load tags. Please try again later." };
+}
+
+export type CreateTagResult =
+  | { ok: true; tag: Tag }
+  | { ok: false; message: string };
+
+// Creates a new tag for the logged-in user.
+// POST /core-service/tag with { "name": "..." }, returns 201 with the created TagDto.
+export async function createTag(name: string): Promise<CreateTagResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/tag`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not add the tag. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, tag: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "User not found." };
+  }
+
+  if (response.status === 409) {
+    return { ok: false, message: "You already have a tag with this name." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "The tag was rejected.");
+    return { ok: false, message: `Could not add the tag: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
 export type UpdateTagResult =
