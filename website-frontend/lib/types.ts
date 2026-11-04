@@ -25,6 +25,8 @@ export type KanbanCard = {
   archived: boolean;
   position: string;
   kanbanColumnId: number;
+  // Sorted by name by the backend.
+  tags: Tag[];
 };
 
 // Returned by both login and refreshJwtToken.

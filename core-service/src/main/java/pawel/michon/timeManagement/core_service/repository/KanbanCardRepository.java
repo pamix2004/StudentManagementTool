@@ -1,5 +1,6 @@
 package pawel.michon.timeManagement.core_service.repository;
 
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
@@ -17,6 +18,8 @@ public interface KanbanCardRepository extends JpaRepository<KanbanCard, Long> {
     List<KanbanCard> findByKanbanColumnAndArchivedFalse(KanbanColumn kanbanColumn);
 
     //All not archived cards of a whole board (card -> column -> board)
+    //Tags are loaded in the same query, otherwise the mapper would run one extra query per card
+    @EntityGraph(attributePaths = {"cardTags", "cardTags.tag"})
     List<KanbanCard> findByKanbanColumnKanbanAndArchivedFalse(Kanban kanban);
 
     long countByKanbanColumn(KanbanColumn kanbanColumn);
@@ -26,5 +29,7 @@ public interface KanbanCardRepository extends JpaRepository<KanbanCard, Long> {
     boolean existsByKanbanColumnAndPositionAndIdNot(KanbanColumn kanbanColumn, String position, Long id);
 
     //Finds the card only if the board it belongs to (card -> column -> board) is owned by the given user
+    //@EntityGraph also loads the tags of the card, the mapper needs them for the DTO
+    @EntityGraph(attributePaths = {"cardTags", "cardTags.tag"})
     Optional<KanbanCard> findByIdAndKanbanColumnKanbanUser(Long id, User user);
 }

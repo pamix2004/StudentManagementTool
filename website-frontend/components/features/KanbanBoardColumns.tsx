@@ -27,7 +27,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { generateKeyBetween } from "fractional-indexing";
-import type { KanbanCard, KanbanColumn } from "@/lib/types";
+import type { KanbanCard, KanbanColumn, Tag } from "@/lib/types";
 import { KanbanCardView, SortableKanbanCard, cardDndId } from "@/components/features/KanbanCardView";
 import AddKanbanCardForm from "@/components/features/AddKanbanCardForm";
 import KanbanCardDetails, { type KanbanCardTextChanges } from "@/components/features/KanbanCardDetails";
@@ -56,6 +56,11 @@ function parseDndId(dndId: UniqueIdentifier) {
   const text = String(dndId);
   const dash = text.indexOf("-");
   return { type: text.slice(0, dash) as "column" | "card", id: Number(text.slice(dash + 1)) };
+}
+
+// Sorted by name, the same order the backend uses for the tags of a card.
+function byName(a: Tag, b: Tag): number {
+  return a.name.localeCompare(b.name);
 }
 
 const inputClass =
@@ -449,6 +454,55 @@ export default function KanbanBoardColumns({
     setCards((current) => current.map((c) => (c.id === cardId ? { ...c, ...changes } : c)));
   }
 
+  // Adds or removes a single tag on the card shown in the dialog. Only that one tag is changed (not the whole
+  // list replaced), so when two quick clicks are saved at the same time, undoing one of them keeps the other.
+  // setCards is given a function so it works on the newest cards, even if a drag changed them in the meantime.
+  function handleAddCardTag(cardId: number, tag: Tag) {
+    setCards(function (current: KanbanCard[]): KanbanCard[] {
+      const updatedCards: KanbanCard[] = [];
+      for (const card of current) {
+        if (card.id !== cardId) {
+          updatedCards.push(card);
+          continue;
+        }
+
+        const newTags: Tag[] = [];
+        for (const existingTag of card.tags) {
+          if (existingTag.id !== tag.id) {
+            newTags.push(existingTag);
+          }
+        }
+        newTags.push(tag);
+        newTags.sort(byName);
+        // { ...card, tags: newTags } is a copy of the card with a new tags list. React only notices the change
+        // when the state contains a new object.
+        updatedCards.push({ ...card, tags: newTags });
+      }
+      return updatedCards;
+    });
+  }
+
+  function handleRemoveCardTag(cardId: number, tagId: number) {
+    setCards(function (current: KanbanCard[]): KanbanCard[] {
+      const updatedCards: KanbanCard[] = [];
+      for (const card of current) {
+        if (card.id !== cardId) {
+          updatedCards.push(card);
+          continue;
+        }
+
+        const newTags: Tag[] = [];
+        for (const existingTag of card.tags) {
+          if (existingTag.id !== tagId) {
+            newTags.push(existingTag);
+          }
+        }
+        updatedCards.push({ ...card, tags: newTags });
+      }
+      return updatedCards;
+    });
+  }
+
   // Appending to the end of the list also puts the card at the end of its column.
   function handleCardAdded(card: KanbanCard) {
     setCards((current) => [...current, card]);
@@ -538,6 +592,8 @@ export default function KanbanBoardColumns({
           card={openCard}
           columnTitle={orderedColumns.find((c) => c.id === openCard.kanbanColumnId)?.title ?? null}
           onTextChange={handleCardTextChange}
+          onAddTag={handleAddCardTag}
+          onRemoveTag={handleRemoveCardTag}
           onClose={() => setOpenCardId(null)}
         />
       )}

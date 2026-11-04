@@ -54,4 +54,19 @@ public class KanbanCardController {
         KanbanCard card = kanbanCardService.updateKanbanCardDescription(userId, cardId, descriptionDto);
         return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
     }
+
+    //Called when the user picks one of their tags in the card details dialog. Returns the card with its new list of tags
+    //PUT because calling it again with the same tag changes nothing
+    @PutMapping("/{cardId}/tags/{tagId}")
+    public ResponseEntity<KanbanCardDisplayDto> addTagToKanbanCard(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @PathVariable("tagId") Long tagId){
+        KanbanCard card = kanbanCardService.addTagToCard(userId, cardId, tagId);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
+    }
+
+    //Called when the user clicks "x" on a tag of the card. Only removes the tag from this card, the tag itself is kept
+    @DeleteMapping("/{cardId}/tags/{tagId}")
+    public ResponseEntity<KanbanCardDisplayDto> removeTagFromKanbanCard(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @PathVariable("tagId") Long tagId){
+        KanbanCard card = kanbanCardService.removeTagFromCard(userId, cardId, tagId);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
+    }
 }

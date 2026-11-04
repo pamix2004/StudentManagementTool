@@ -11,10 +11,14 @@ import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardDescriptionD
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardTitleDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
 import pawel.michon.timeManagement.core_service.entity.KanbanCard;
+import pawel.michon.timeManagement.core_service.entity.KanbanCardTag;
 import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
+import pawel.michon.timeManagement.core_service.entity.Tag;
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.repository.KanbanCardRepository;
+import pawel.michon.timeManagement.core_service.repository.KanbanCardTagRepository;
 import pawel.michon.timeManagement.core_service.repository.KanbanColumnRepository;
+import pawel.michon.timeManagement.core_service.repository.TagRepository;
 import pawel.michon.timeManagement.core_service.util.FractionalIndexUtils;
 import pawel.michon.timeManagement.core_service.util.KanbanUtility;
 import pawel.michon.timeManagement.core_service.util.UserUtility;
@@ -29,6 +33,12 @@ public class KanbanCardService {
 
     @Autowired
     KanbanColumnRepository kanbanColumnRepository;
+
+    @Autowired
+    KanbanCardTagRepository kanbanCardTagRepository;
+
+    @Autowired
+    TagRepository tagRepository;
 
     @Autowired
     UserUtility userUtility;
@@ -146,6 +156,59 @@ public class KanbanCardService {
         KanbanCard card = getCardOfUserOrThrow(userId, cardId);
         card.setDescription(normalizeDescription(description));
         return kanbanCardRepository.save(card);
+    }
+
+    /**
+     * Attaches one of the user's tags to a card (adds a row to kanban_cards_tags).
+     * Both the card and the tag must belong to the user.
+     * If the tag is already attached nothing changes, so sending the same request twice is not an error.
+     * */
+    @Transactional
+    public KanbanCard addTagToCard(Integer userId, Long cardId, Long tagId){
+        //Also checks that the user exists
+        KanbanCard card = getCardOfUserOrThrow(userId, cardId);
+
+        //The same 404 for a missing tag and someone else's tag, so nobody can attach tags of other users
+        Tag tag = tagRepository.findByIdAndUserId(tagId, userId).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Tag not found or you don't have access to it"));
+
+        if(findCardTag(card, tagId) != null){
+            return card;
+        }
+
+        KanbanCardTag savedCardTag = kanbanCardTagRepository.save(new KanbanCardTag(card, tag));
+        //Also added to the card itself, so the returned card already contains the new tag
+        card.getCardTags().add(savedCardTag);
+        return card;
+    }
+
+    /**
+     * Detaches a tag from a card (deletes its row from kanban_cards_tags). The tag itself and the card stay.
+     * If the tag is not attached nothing changes, so sending the same request twice is not an error.
+     * */
+    @Transactional
+    public KanbanCard removeTagFromCard(Integer userId, Long cardId, Long tagId){
+        KanbanCard card = getCardOfUserOrThrow(userId, cardId);
+
+        KanbanCardTag cardTag = findCardTag(card, tagId);
+        if(cardTag == null){
+            return card;
+        }
+
+        kanbanCardTagRepository.delete(cardTag);
+        //Also removed from the card itself, so the returned card no longer contains the tag
+        card.getCardTags().remove(cardTag);
+        return card;
+    }
+
+    //Returns the row of kanban_cards_tags that connects the card with the tag, or null when the tag is not attached
+    private KanbanCardTag findCardTag(KanbanCard card, Long tagId){
+        for (KanbanCardTag cardTag : card.getCardTags()) {
+            if(cardTag.getTag().getId().equals(tagId)){
+                return cardTag;
+            }
+        }
+        return null;
     }
 
     //The same 404 for a missing card and someone else's card, so nobody can probe ids of other users

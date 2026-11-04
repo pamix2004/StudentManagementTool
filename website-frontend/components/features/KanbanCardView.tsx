@@ -27,6 +27,21 @@ export function formatDeadline(deadline: string) {
 export function KanbanCardView({ card, lifted = false }: { card: KanbanCard; lifted?: boolean }) {
   const badge = card.priority ? PRIORITY_BADGE[card.priority] : null;
 
+  let tagsRow = null;
+  if (card.tags.length > 0) {
+    tagsRow = (
+      <ul className="mt-2 flex flex-wrap gap-1">
+        {card.tags.map(function (tag) {
+          return (
+            <li key={tag.id} className="rounded border border-peach bg-sand px-1.5 py-0.5 text-xs text-stone-600">
+              {tag.name}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
   return (
     <div
       className={`rounded-md border bg-cream px-3 py-2 text-sm ${
@@ -47,6 +62,7 @@ export function KanbanCardView({ card, lifted = false }: { card: KanbanCard; lif
           {card.deadline && <span className="text-stone-600">Due {formatDeadline(card.deadline)}</span>}
         </div>
       )}
+      {tagsRow}
     </div>
   );
 }

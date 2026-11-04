@@ -1,24 +1,37 @@
 "use client";
 
-import { KeyboardEvent, useRef, useState } from "react";
-import type { KanbanCard } from "@/lib/types";
+import { KeyboardEvent, useEffect, useRef, useState } from "react";
+import type { KanbanCard, Tag } from "@/lib/types";
+import type { GetTagsResult } from "@/lib/api/tags";
 import Modal from "@/components/ui/Modal";
 import { PRIORITY_BADGE, formatDeadline } from "@/components/features/KanbanCardView";
-import { updateKanbanCardDescriptionAction, updateKanbanCardTitleAction } from "@/app/kanban-module/[kanbanId]/actions";
+import {
+  addTagToKanbanCardAction,
+  getTagsAction,
+  removeTagFromKanbanCardAction,
+  updateKanbanCardDescriptionAction,
+  updateKanbanCardTitleAction,
+} from "@/app/kanban-module/[kanbanId]/actions";
 
 export type KanbanCardTextChanges = { title?: string; description?: string | null };
 
 // The whole card in a dialog: full title and description, which the board shortens.
 // Clicking the title or the description edits it in place, like a note on the notes page.
+// Tags are added and removed here too.
 export default function KanbanCardDetails({
   card,
   columnTitle,
   onTextChange,
+  onAddTag,
+  onRemoveTag,
   onClose,
 }: {
   card: KanbanCard;
   columnTitle: string | null;
   onTextChange: (cardId: number, changes: KanbanCardTextChanges) => void;
+  // Change one tag of the card on the page. The dialog saves the change in the backend itself.
+  onAddTag: (cardId: number, tag: Tag) => void;
+  onRemoveTag: (cardId: number, tagId: number) => void;
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState<"title" | "description" | null>(null);
@@ -26,6 +39,43 @@ export default function KanbanCardDetails({
   const [error, setError] = useState<string | null>(null);
   // Escape blurs the field too, so this tells handleBlur not to save.
   const cancelledRef = useRef(false);
+  // All tags of the user, offered below the card's tags so they can be added.
+  const [userTags, setUserTags] = useState<Tag[]>([]);
+  const [userTagsLoading, setUserTagsLoading] = useState(true);
+  const [userTagsError, setUserTagsError] = useState<string | null>(null);
+
+  // Loads the user's tags once when the dialog opens, so tags created in the meantime are included.
+  // The empty dependency list means it does not run again while the dialog stays open.
+  useEffect(function () {
+    // Set when the dialog closes before the response arrives (or when React runs the effect
+    // twice in development), so the result of that request is ignored.
+    let cancelled = false;
+
+    async function loadTags() {
+      let result: GetTagsResult;
+      try {
+        result = await getTagsAction();
+      } catch {
+        // The action itself failed, e.g. the Next.js server cannot be reached.
+        result = { ok: false, message: "Could not load tags. Please try again." };
+      }
+      if (cancelled) {
+        return;
+      }
+
+      if (result.ok) {
+        setUserTags(result.tags);
+      } else {
+        setUserTagsError(result.message);
+      }
+      setUserTagsLoading(false);
+    }
+
+    loadTags();
+    return function () {
+      cancelled = true;
+    };
+  }, []);
 
   const badge = card.priority ? PRIORITY_BADGE[card.priority] : null;
   const titleId = `kanban-card-${card.id}-title`;
@@ -101,6 +151,106 @@ export default function KanbanCardDetails({
       setError(`${result.message} The previous description was restored.`);
       onTextChange(card.id, { description: oldDescription });
     }
+  }
+
+  // Like the title, the tag is shown right away and saved in the background.
+  // If saving fails, only this one tag is put back the way it was.
+  async function handleAddTag(tag: Tag) {
+    setError(null);
+    onAddTag(card.id, tag);
+
+    const result = await addTagToKanbanCardAction(card.id, tag.id);
+    if (!result.ok) {
+      setError(result.message);
+      onRemoveTag(card.id, tag.id);
+    }
+  }
+
+  async function handleRemoveTag(tag: Tag) {
+    setError(null);
+    onRemoveTag(card.id, tag.id);
+
+    const result = await removeTagFromKanbanCardAction(card.id, tag.id);
+    if (!result.ok) {
+      setError(result.message);
+      onAddTag(card.id, tag);
+    }
+  }
+
+  const tags = card.tags;
+
+  // The card's tags. The "x" is shown when the mouse is over the tag (or it has keyboard focus);
+  // on touch screens there is no hover, so there it is always shown.
+  let tagsContent;
+  if (tags.length === 0) {
+    tagsContent = <p className="text-sm text-stone-500">No tags.</p>;
+  } else {
+    tagsContent = (
+      <ul className="flex flex-wrap gap-1.5">
+        {tags.map(function (tag) {
+          return (
+            <li
+              key={tag.id}
+              className="group flex items-center gap-0.5 rounded-md border border-peach bg-sand py-0.5 pl-2 pr-0.5 text-sm text-stone-800"
+            >
+              {tag.name}
+              <button
+                type="button"
+                onClick={() => handleRemoveTag(tag)}
+                aria-label={`Remove tag ${tag.name}`}
+                title="Remove tag"
+                className="rounded px-1 leading-none text-stone-500 opacity-0 transition duration-150 hover:bg-peach hover:text-red-700 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+              >
+                ×
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  // The user's tags that are not attached to the card yet. Clicking one attaches it.
+  const tagsToAdd: Tag[] = [];
+  for (const userTag of userTags) {
+    let attached = false;
+    for (const tag of tags) {
+      if (tag.id === userTag.id) {
+        attached = true;
+      }
+    }
+    if (!attached) {
+      tagsToAdd.push(userTag);
+    }
+  }
+
+  let addTagsContent;
+  if (userTagsLoading) {
+    addTagsContent = <p className="text-sm text-stone-500">Loading tags...</p>;
+  } else if (userTagsError !== null) {
+    addTagsContent = <p className="text-sm text-red-700">{userTagsError}</p>;
+  } else if (userTags.length === 0) {
+    addTagsContent = <p className="text-sm text-stone-500">You have no tags yet.</p>;
+  } else if (tagsToAdd.length === 0) {
+    addTagsContent = <p className="text-sm text-stone-500">All your tags are already added.</p>;
+  } else {
+    addTagsContent = (
+      <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+        {tagsToAdd.map(function (tag) {
+          return (
+            <button
+              key={tag.id}
+              type="button"
+              onClick={() => handleAddTag(tag)}
+              aria-label={`Add tag ${tag.name}`}
+              className="rounded-md border border-dashed border-peach bg-cream px-2 py-0.5 text-sm text-stone-600 transition-colors duration-200 hover:bg-peach hover:text-stone-800"
+            >
+              + {tag.name}
+            </button>
+          );
+        })}
+      </div>
+    );
   }
 
   const fieldClass =
@@ -187,6 +337,16 @@ export default function KanbanCardDetails({
             )}
           </div>
         )}
+      </div>
+
+      <div className="mt-4 flex flex-col gap-1">
+        <p className="text-sm text-stone-600">Tags</p>
+        {tagsContent}
+      </div>
+
+      <div className="mt-3 flex flex-col gap-1">
+        <p className="text-sm text-stone-600">Add a tag</p>
+        {addTagsContent}
       </div>
     </Modal>
   );

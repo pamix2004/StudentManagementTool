@@ -10,8 +10,10 @@ import {
 } from "@/lib/api/kanbanColumns";
 import { updateKanbanBoardTitle, type UpdateKanbanBoardTitleResult } from "@/lib/api/kanbanBoards";
 import {
+  addTagToKanbanCard,
   createKanbanCard,
   moveKanbanCard,
+  removeTagFromKanbanCard,
   updateKanbanCardDescription,
   updateKanbanCardTitle,
   type CreateKanbanCardResult,
@@ -19,6 +21,7 @@ import {
   type NewKanbanCard,
   type UpdateKanbanCardResult,
 } from "@/lib/api/kanbanCards";
+import { getTags, type GetTagsResult } from "@/lib/api/tags";
 
 // Runs on the server so the auth cookie can be read and the backend URL stays hidden from the browser.
 export async function createKanbanColumnAction(
@@ -101,4 +104,17 @@ export async function updateKanbanCardDescriptionAction(
 ): Promise<UpdateKanbanCardResult> {
   // An empty description is sent as null, the same as "no description".
   return updateKanbanCardDescription(cardId, description.trim() || null);
+}
+
+// The user's tags, offered in the card details dialog so they can be added to a card.
+export async function getTagsAction(): Promise<GetTagsResult> {
+  return getTags();
+}
+
+export async function addTagToKanbanCardAction(cardId: number, tagId: number): Promise<UpdateKanbanCardResult> {
+  return addTagToKanbanCard(cardId, tagId);
+}
+
+export async function removeTagFromKanbanCardAction(cardId: number, tagId: number): Promise<UpdateKanbanCardResult> {
+  return removeTagFromKanbanCard(cardId, tagId);
 }
