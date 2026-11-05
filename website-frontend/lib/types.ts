@@ -52,3 +52,8 @@ export type Tag = {
   id: number;
   name: string;
 };
+
+// Returned by POST /core-service/pomodoro. expires_at is an Instant with a time zone, e.g. "2026-11-05T14:07:00Z".
+export type PomodoroDto = {
+  expires_at: string;
+};
