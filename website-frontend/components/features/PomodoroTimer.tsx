@@ -1,12 +1,18 @@
 "use client";
 
-// Client component: it runs a Web Worker, uses localStorage and plays sound, which only exist in the browser.
+// Client component: it runs a Web Worker and plays sound, which only exist in the browser.
 
 import { SubmitEvent, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { startPomodoroAction } from "@/app/pomodoro/actions";
+import {
+  getPomodoroAction,
+  pausePomodoroAction,
+  resumePomodoroAction,
+  startPomodoroAction,
+} from "@/app/pomodoro/actions";
+import type { PomodoroActionResult } from "@/lib/api/pomodoro";
+import type { PomodoroDto } from "@/lib/types";
 import type { PomodoroWorkerMessage, PomodoroWorkerRequest } from "@/components/features/pomodoroWorker";
 
-const STORAGE_KEY = "pomodoro_expires_at";
 const ALARM_LENGTH_SECONDS = 60;
 const ALARM_VOLUME = 0.2;
 // Same limits as the backend, checked here too so the user gets the message without a request.
@@ -15,9 +21,9 @@ const MAX_DURATION_MINUTES = 60;
 const DEFAULT_DURATION_MINUTES = "25";
 
 const secondaryButtonClass =
-  "rounded-md border border-peach bg-cream px-3 py-1.5 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach";
+  "rounded-md border border-peach bg-cream px-3 py-1.5 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach disabled:cursor-not-allowed disabled:opacity-50";
 const primaryButtonClass =
-  "rounded-md bg-accent px-3 py-1.5 text-sm text-white transition-colors duration-200 hover:bg-accent-hover";
+  "rounded-md bg-accent px-3 py-1.5 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50";
 
 function formatTime(millisecondsLeft: number): string {
   // Round up, so the timer shows 00:01 until the very end instead of 00:00 for a whole second.
@@ -90,13 +96,21 @@ function stopAlarmSound(oscillatorRef: RefObject<OscillatorNode | null>): void {
   }
 }
 
-export default function PomodoroTimer() {
+type PomodoroTimerProps = {
+  // The session loaded by the page, null when the user has no running or paused session.
+  initialPomodoro: PomodoroDto | null;
+};
+
+export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
   // The minutes field is kept as text, so the user can clear it while typing.
   const [minutesText, setMinutesText] = useState(DEFAULT_DURATION_MINUTES);
-  const [starting, setStarting] = useState(false);
+  // True while a request to the backend is in progress, the buttons are disabled meanwhile.
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // End time sent by the backend, null while no session is running (the form is shown).
-  const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  // The timer as last returned by the backend, null when there is no running or paused session.
+  const [pomodoro, setPomodoro] = useState<PomodoroDto | null>(initialPomodoro);
+  // True after "Start over" on a paused session: the form is shown, but the paused session is kept.
+  const [showForm, setShowForm] = useState(false);
   // null until the worker sends its first message: the time left depends on the browser's clock.
   const [millisecondsLeft, setMillisecondsLeft] = useState<number | null>(null);
   const [alarmRinging, setAlarmRinging] = useState(false);
@@ -106,15 +120,20 @@ export default function PomodoroTimer() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const oscillatorRef = useRef<OscillatorNode | null>(null);
 
-  // Runs whenever the backend sends a new end time, because expiresAt is in the dependency list.
+  // End time of the running session, null while paused or when there is no session.
+  let runningExpiresAt: string | null = null;
+  if (pomodoro !== null && pomodoro.status === "RUNNING") {
+    runningExpiresAt = pomodoro.expires_at;
+  }
+
+  // Runs whenever the session gets a new end time (start, resume) or stops running (pause),
+  // because runningExpiresAt is in the dependency list.
   useEffect(
     function () {
-      if (expiresAt === null) {
+      if (runningExpiresAt === null) {
         return;
       }
-      const expiresAtMs = new Date(expiresAt).getTime();
-
-      window.localStorage.setItem(STORAGE_KEY, expiresAt);
+      const expiresAtMs = new Date(runningExpiresAt).getTime();
 
       // new URL(..., import.meta.url) is how Next.js finds the worker file and bundles it separately.
       const worker = new Worker(new URL("./pomodoroWorker.ts", import.meta.url));
@@ -147,13 +166,13 @@ export default function PomodoroTimer() {
       const request: PomodoroWorkerRequest = { expiresAt: expiresAtMs };
       worker.postMessage(request);
 
-      // Cleanup when the user leaves the page or a new session starts: stop the worker and the sound.
+      // Cleanup when the user leaves the page, pauses, or a new session starts: stop the worker and the sound.
       return function () {
         worker.terminate();
         stopAlarmSound(oscillatorRef);
       };
     },
-    [expiresAt]
+    [runningExpiresAt]
   );
 
   // Any click or key press on the page allows sound. If the alarm is already waiting
@@ -178,6 +197,38 @@ export default function PomodoroTimer() {
     };
   }, []);
 
+  // Shows the given timer state. A new end time restarts the worker through the effect above.
+  function showPomodoro(newPomodoro: PomodoroDto | null): void {
+    setMillisecondsLeft(null);
+    setShowForm(false);
+    setPomodoro(newPomodoro);
+  }
+
+  // Start, pause and resume all answer with the new timer state, so they are handled the same way.
+  async function handleActionResult(result: PomodoroActionResult): Promise<void> {
+    if (result.ok) {
+      const newPomodoro = result.pomodoro;
+      if (newPomodoro.status === "RUNNING") {
+        if (newPomodoro.expires_at === null || Number.isNaN(new Date(newPomodoro.expires_at).getTime())) {
+          setError("The server sent an invalid end time for the Pomodoro session.");
+          return;
+        }
+      }
+      setError(null);
+      showPomodoro(newPomodoro);
+      return;
+    }
+
+    setError(result.message);
+    // The timer was changed somewhere else (e.g. in the Android app), so show its current state.
+    if (result.conflict) {
+      const current = await getPomodoroAction();
+      if (current.ok) {
+        showPomodoro(current.pomodoro);
+      }
+    }
+  }
+
   async function handleStart(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
 
@@ -187,22 +238,24 @@ export default function PomodoroTimer() {
       return;
     }
 
-    setStarting(true);
+    setBusy(true);
     const result = await startPomodoroAction(Number(minutesText));
-    setStarting(false);
+    await handleActionResult(result);
+    setBusy(false);
+  }
 
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    if (Number.isNaN(new Date(result.pomodoro.expires_at).getTime())) {
-      setError("The server sent an invalid end time for the Pomodoro session.");
-      return;
-    }
+  async function handlePause(): Promise<void> {
+    setBusy(true);
+    const result = await pausePomodoroAction();
+    await handleActionResult(result);
+    setBusy(false);
+  }
 
-    setError(null);
-    setMillisecondsLeft(null);
-    setExpiresAt(result.pomodoro.expires_at);
+  async function handleResume(): Promise<void> {
+    setBusy(true);
+    const result = await resumePomodoroAction();
+    await handleActionResult(result);
+    setBusy(false);
   }
 
   function handleStopAlarm(): void {
@@ -210,24 +263,49 @@ export default function PomodoroTimer() {
     setAlarmRinging(false);
   }
 
-  // Goes back to the form, the last typed length is kept.
+  // Goes back to the form after a finished session, the last typed length is kept.
   function handleStartNewSession(): void {
-    setMillisecondsLeft(null);
-    setExpiresAt(null);
+    setError(null);
+    showPomodoro(null);
   }
 
-  if (expiresAt === null) {
+  // Shows the form instead of the paused session. The paused session stays on the server
+  // until a new one is started, so the user can still go back to it.
+  function handleStartOver(): void {
+    setError(null);
+    setShowForm(true);
+  }
+
+  function handleBackToPaused(): void {
+    setError(null);
+    setShowForm(false);
+  }
+
+  let errorMessage: ReactNode = null;
+  if (error !== null) {
+    errorMessage = (
+      <p role="alert" className="mt-3 rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-left text-sm text-red-700">
+        {error}
+      </p>
+    );
+  }
+
+  if (pomodoro === null || showForm) {
     let startLabel = "Start";
-    if (starting) {
+    if (busy) {
       startLabel = "Starting...";
     }
 
-    let errorMessage: ReactNode = null;
-    if (error !== null) {
-      errorMessage = (
-        <p role="alert" className="mt-3 rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
-          {error}
-        </p>
+    // Only shown after "Start over" on a paused session.
+    let backToPaused: ReactNode = null;
+    if (pomodoro !== null) {
+      backToPaused = (
+        <div className="mt-4 flex flex-col items-start gap-2">
+          <p className="text-sm text-stone-500">Starting a new session discards the paused one.</p>
+          <button type="button" onClick={handleBackToPaused} disabled={busy} className={secondaryButtonClass}>
+            Back to paused session
+          </button>
+        </div>
       );
     }
 
@@ -249,26 +327,52 @@ export default function PomodoroTimer() {
               step={1}
               className="w-full min-w-0 flex-1 rounded border border-peach bg-cream px-2 py-1.5 text-sm text-stone-800 transition-colors duration-200 focus:border-accent focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={starting}
-              className={`${primaryButtonClass} disabled:cursor-not-allowed disabled:opacity-50`}
-            >
+            <button type="submit" disabled={busy} className={primaryButtonClass}>
               {startLabel}
             </button>
           </div>
         </form>
         {errorMessage}
+        {backToPaused}
       </div>
     );
   }
 
+  if (pomodoro.status === "PAUSED") {
+    let pausedTimeText = "--:--";
+    if (pomodoro.remaining_ms !== null) {
+      pausedTimeText = formatTime(pomodoro.remaining_ms);
+    }
+
+    let resumeLabel = "Resume";
+    if (busy) {
+      resumeLabel = "Resuming...";
+    }
+
+    return (
+      <div className="mx-auto max-w-sm rounded-md border border-peach bg-sand p-6 text-center shadow-sm">
+        <p className="text-6xl font-semibold tabular-nums text-stone-600">{pausedTimeText}</p>
+        <p className="mt-2 text-stone-600">Paused.</p>
+        <div className="mt-6 flex justify-center gap-2">
+          <button type="button" onClick={handleResume} disabled={busy} className={primaryButtonClass}>
+            {resumeLabel}
+          </button>
+          <button type="button" onClick={handleStartOver} disabled={busy} className={secondaryButtonClass}>
+            Start over
+          </button>
+        </div>
+        {errorMessage}
+      </div>
+    );
+  }
+
+  // The session is running (or has just finished while the page was open).
   let timeText = "--:--";
-  let statusText = "Starting...";
-  if (millisecondsLeft !== null) {
+  let statusText = "Loading...";
+  if (millisecondsLeft !== null && runningExpiresAt !== null) {
     timeText = formatTime(millisecondsLeft);
     if (millisecondsLeft > 0) {
-      const endTime = new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const endTime = new Date(runningExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       statusText = `Focus time. Ends at ${endTime}.`;
     } else {
       statusText = "Session finished.";
@@ -304,6 +408,16 @@ export default function PomodoroTimer() {
         Start a new session
       </button>
     );
+  } else if (millisecondsLeft !== null) {
+    let pauseLabel = "Pause";
+    if (busy) {
+      pauseLabel = "Pausing...";
+    }
+    bottomPanel = (
+      <button type="button" onClick={handlePause} disabled={busy} className={`mt-6 ${secondaryButtonClass}`}>
+        {pauseLabel}
+      </button>
+    );
   }
 
   return (
@@ -311,6 +425,7 @@ export default function PomodoroTimer() {
       <p className="text-6xl font-semibold tabular-nums text-stone-800">{timeText}</p>
       <p className="mt-2 text-stone-600">{statusText}</p>
       {bottomPanel}
+      {errorMessage}
     </div>
   );
 }

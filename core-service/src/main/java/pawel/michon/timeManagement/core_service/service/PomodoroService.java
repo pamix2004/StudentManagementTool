@@ -2,12 +2,20 @@ package pawel.michon.timeManagement.core_service.service;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.StartPomodoroDto;
+import pawel.michon.timeManagement.core_service.entity.PomodoroTimer;
+import pawel.michon.timeManagement.core_service.entity.PomodoroTimerKind;
+import pawel.michon.timeManagement.core_service.entity.PomodoroTimerStatus;
+import pawel.michon.timeManagement.core_service.entity.User;
+import pawel.michon.timeManagement.core_service.repository.PomodoroTimerRepository;
+import pawel.michon.timeManagement.core_service.util.UserUtility;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 
 @Service
 public class PomodoroService {
@@ -15,9 +23,31 @@ public class PomodoroService {
     private static final int MIN_DURATION_MINUTES = 1;
     private static final int MAX_DURATION_MINUTES = 60;
 
-    //Starts a new session every time it is called, the client only keeps the returned end time
-    public Instant startSession(StartPomodoroDto startDto) {
-        Integer durationMinutes = startDto.durationMinutes();
+    private final PomodoroTimerRepository pomodoroTimerRepository;
+    private final UserUtility userUtility;
+
+    public PomodoroService(PomodoroTimerRepository pomodoroTimerRepository, UserUtility userUtility) {
+        this.pomodoroTimerRepository = pomodoroTimerRepository;
+        this.userUtility = userUtility;
+    }
+
+    //Empty when the user has never started a timer
+    @Transactional(readOnly = true)
+    public Optional<PomodoroTimer> getTimer(Integer userId) {
+        User user = userUtility.getUserOrThrow(userId);
+        return pomodoroTimerRepository.findByUserId(user.getId());
+    }
+
+    /**
+     * Starts a new focus session. The user's only timer is created on the first start and reused afterwards.
+     * A paused session is discarded, a session that is still running is rejected.
+     * */
+    @Transactional
+    public PomodoroTimer startSession(Integer userId, StartPomodoroDto startDto) {
+        Integer durationMinutes = null;
+        if (startDto != null) {
+            durationMinutes = startDto.durationMinutes();
+        }
         if (durationMinutes == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Session length is missing");
         }
@@ -26,7 +56,66 @@ public class PomodoroService {
                     "Session length must be between " + MIN_DURATION_MINUTES + " and " + MAX_DURATION_MINUTES + " minutes");
         }
 
+        User user = userUtility.getUserOrThrow(userId);
+        Instant now = Instant.now();
+
+        PomodoroTimer timer = pomodoroTimerRepository.findByUserId(user.getId()).orElse(null);
+        if (timer == null) {
+            timer = new PomodoroTimer();
+            timer.setUser(user);
+        } else if (isRunning(timer, now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A Pomodoro session is already running");
+        }
+
+        //Only focus sessions are supported for now
+        timer.setKind(PomodoroTimerKind.FOCUS);
+        timer.setStatus(PomodoroTimerStatus.RUNNING);
         //Whole seconds, because JavaScript Date only reads up to 3 fractional digits
-        return Instant.now().plus(Duration.ofMinutes(durationMinutes)).truncatedTo(ChronoUnit.SECONDS);
+        timer.setExpiresAt(now.plus(Duration.ofMinutes(durationMinutes)).truncatedTo(ChronoUnit.SECONDS));
+        timer.setRemainingMs(null);
+        return pomodoroTimerRepository.save(timer);
+    }
+
+    //Stops the running session and remembers how much time was left, so it can be resumed later
+    @Transactional
+    public PomodoroTimer pauseSession(Integer userId) {
+        PomodoroTimer timer = getTimerOrThrow(userId);
+        Instant now = Instant.now();
+        if (!isRunning(timer, now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "There is no running Pomodoro session to pause");
+        }
+
+        timer.setStatus(PomodoroTimerStatus.PAUSED);
+        timer.setRemainingMs(Duration.between(now, timer.getExpiresAt()).toMillis());
+        timer.setExpiresAt(null);
+        return pomodoroTimerRepository.save(timer);
+    }
+
+    //Continues a paused session with the time that was left when it was paused
+    @Transactional
+    public PomodoroTimer resumeSession(Integer userId) {
+        PomodoroTimer timer = getTimerOrThrow(userId);
+        if (timer.getStatus() != PomodoroTimerStatus.PAUSED || timer.getRemainingMs() == null || timer.getRemainingMs() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "There is no paused Pomodoro session to resume");
+        }
+
+        timer.setStatus(PomodoroTimerStatus.RUNNING);
+        //Milliseconds, because JavaScript Date only reads up to 3 fractional digits
+        timer.setExpiresAt(Instant.now().plusMillis(timer.getRemainingMs()).truncatedTo(ChronoUnit.MILLIS));
+        timer.setRemainingMs(null);
+        return pomodoroTimerRepository.save(timer);
+    }
+
+    //There is no IDLE status: a RUNNING timer whose end time has passed counts as finished
+    private boolean isRunning(PomodoroTimer timer, Instant now) {
+        return timer.getStatus() == PomodoroTimerStatus.RUNNING
+                && timer.getExpiresAt() != null
+                && timer.getExpiresAt().isAfter(now);
+    }
+
+    private PomodoroTimer getTimerOrThrow(Integer userId) {
+        User user = userUtility.getUserOrThrow(userId);
+        return pomodoroTimerRepository.findByUserId(user.getId()).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.CONFLICT, "You have not started a Pomodoro session yet"));
     }
 }

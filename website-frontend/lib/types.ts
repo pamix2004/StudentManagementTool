@@ -53,7 +53,16 @@ export type Tag = {
   name: string;
 };
 
-// Returned by POST /core-service/pomodoro. expires_at is an Instant with a time zone, e.g. "2026-11-05T14:07:00Z".
+// Uppercase on purpose, the backend enums use the same names.
+export type PomodoroTimerKind = "FOCUS" | "BREAK";
+export type PomodoroTimerStatus = "RUNNING" | "PAUSED" | "ACKNOWLEDGED";
+
+// Mirrors PomodoroDto from the backend. Every user has at most one timer.
 export type PomodoroDto = {
-  expires_at: string;
+  kind: PomodoroTimerKind;
+  status: PomodoroTimerStatus;
+  // Set only while RUNNING. An Instant with a time zone, e.g. "2026-11-05T14:07:00Z".
+  expires_at: string | null;
+  // Set only while PAUSED: how much time was left when the session was paused.
+  remaining_ms: number | null;
 };

@@ -4,39 +4,121 @@ import type { PomodoroDto } from "@/lib/types";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
-export type StartPomodoroResult =
-  | { ok: true; pomodoro: PomodoroDto }
+export type GetPomodoroResult =
+  | { ok: true; pomodoro: PomodoroDto | null }
   | { ok: false; message: string };
 
-// Starts a new focus session. The backend decides when it ends.
-// POST /core-service/pomodoro with { "duration_minutes": 25 }, returns { "expires_at": "..." }.
-export async function startPomodoro(durationMinutes: number): Promise<StartPomodoroResult> {
+// Result of start / pause / resume. conflict is true when the backend rejected the action
+// because the timer was in a different state (e.g. changed on another device), so the page should reload it.
+export type PomodoroActionResult =
+  | { ok: true; pomodoro: PomodoroDto }
+  | { ok: false; message: string; conflict: boolean };
+
+// The backend has no "idle" status: a RUNNING timer whose end time has passed is finished.
+// Returns false for such a timer and for an ACKNOWLEDGED one, so the page shows the start form.
+function isSessionActive(pomodoro: PomodoroDto): boolean {
+  if (pomodoro.status === "PAUSED") {
+    return true;
+  }
+  if (pomodoro.status === "RUNNING" && pomodoro.expires_at !== null) {
+    return new Date(pomodoro.expires_at).getTime() > Date.now();
+  }
+  return false;
+}
+
+// Returns the user's current session, or null when there is none (never started, finished or acknowledged).
+// GET /core-service/pomodoro, returns 200 with PomodoroDto or 204 if the user has no timer yet.
+export async function getPomodoro(): Promise<GetPomodoroResult> {
   let response: Response;
   try {
     // fetchApi already redirects on 401 and shows the forbidden page on 403.
-    response = await fetchApi(`${API_URL}/core-service/pomodoro`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ duration_minutes: durationMinutes }),
-    });
+    response = await fetchApi(`${API_URL}/core-service/pomodoro`);
   } catch (err) {
     // redirect() / forbidden() work by throwing, so they must not be swallowed here.
     unstable_rethrow(err);
-    return { ok: false, message: "Could not start the Pomodoro timer. Is the server running?" };
+    return { ok: false, message: "Could not load the Pomodoro timer. Is the server running?" };
+  }
+
+  if (response.status === 204) {
+    return { ok: true, pomodoro: null };
   }
 
   if (response.ok) {
-    return { ok: true, pomodoro: await response.json() };
+    const pomodoro: PomodoroDto = await response.json();
+    if (isSessionActive(pomodoro)) {
+      return { ok: true, pomodoro: pomodoro };
+    }
+    return { ok: true, pomodoro: null };
   }
 
   if (response.status === 404) {
     return { ok: false, message: "User not found." };
   }
 
-  if (response.status >= 400 && response.status < 500) {
-    const reason = await readErrorMessage(response, "The session length was rejected.");
-    return { ok: false, message: `Could not start the Pomodoro timer: ${reason}` };
+  return { ok: false, message: "Could not load the Pomodoro timer. Please try again later." };
+}
+
+// Shared by start / pause / resume, they all return PomodoroDto and the same kinds of errors.
+async function readActionResponse(response: Response, actionName: string): Promise<PomodoroActionResult> {
+  if (response.ok) {
+    return { ok: true, pomodoro: await response.json() };
   }
 
-  return { ok: false, message: `Could not start the Pomodoro timer (status ${response.status}).` };
+  if (response.status === 404) {
+    return { ok: false, message: "User not found.", conflict: false };
+  }
+
+  if (response.status === 409) {
+    const reason = await readErrorMessage(response, "The timer has changed in the meantime.");
+    return { ok: false, message: `Could not ${actionName} the Pomodoro timer: ${reason}`, conflict: true };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "The request was rejected.");
+    return { ok: false, message: `Could not ${actionName} the Pomodoro timer: ${reason}`, conflict: false };
+  }
+
+  return { ok: false, message: `Could not ${actionName} the Pomodoro timer (status ${response.status}).`, conflict: false };
+}
+
+// Sends a POST without a body to /core-service/pomodoro/pause or /resume.
+async function postPomodoroAction(path: string, actionName: string): Promise<PomodoroActionResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/pomodoro/${path}`, { method: "POST" });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: `Could not ${actionName} the Pomodoro timer. Is the server running?`, conflict: false };
+  }
+  return readActionResponse(response, actionName);
+}
+
+// Starts a new focus session from the beginning. The backend decides when it ends.
+// POST /core-service/pomodoro with { "duration_minutes": 25 }, returns PomodoroDto.
+// 409 if a session is still running.
+export async function startPomodoro(durationMinutes: number): Promise<PomodoroActionResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/pomodoro`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ duration_minutes: durationMinutes }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not start the Pomodoro timer. Is the server running?", conflict: false };
+  }
+  return readActionResponse(response, "start");
+}
+
+// Pauses the running session, the backend stores the time left in remaining_ms.
+// POST /core-service/pomodoro/pause, returns PomodoroDto. 409 if no session is running.
+export async function pausePomodoro(): Promise<PomodoroActionResult> {
+  return postPomodoroAction("pause", "pause");
+}
+
+// Continues the paused session with the stored remaining_ms, the backend sets a new end time.
+// POST /core-service/pomodoro/resume, returns PomodoroDto. 409 if no session is paused.
+export async function resumePomodoro(): Promise<PomodoroActionResult> {
+  return postPomodoroAction("resume", "resume");
 }
