@@ -3,6 +3,7 @@
 // Client component because it keeps the list of decks and whether the "New deck" modal is open.
 
 import { useState } from "react";
+import Link from "next/link";
 import CreateDeckModal from "@/components/features/CreateDeckModal";
 import type { Deck } from "@/lib/types";
 
@@ -28,11 +29,14 @@ export default function DecksList({ decks }: { decks: Deck[] }) {
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {deckList.map(function (deck) {
           return (
-            <li
-              key={deck.id}
-              className="rounded-md border border-peach bg-sand p-4 shadow-sm transition-colors duration-200 hover:border-accent"
-            >
-              <h2 className="break-words font-medium text-stone-800">{deck.title}</h2>
+            <li key={deck.id}>
+              {/* The whole card is a link to the deck page with its flashcards. */}
+              <Link
+                href={`/flashcards/${deck.id}`}
+                className="block h-full rounded-md border border-peach bg-sand p-4 shadow-sm transition-colors duration-200 hover:border-accent focus-visible:border-accent focus-visible:outline-none"
+              >
+                <h2 className="break-words font-medium text-stone-800">{deck.title}</h2>
+              </Link>
             </li>
           );
         })}

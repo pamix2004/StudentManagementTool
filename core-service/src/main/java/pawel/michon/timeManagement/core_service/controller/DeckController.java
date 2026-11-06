@@ -33,6 +33,14 @@ public class DeckController {
         return new ResponseEntity<>(deckDtoList, HttpStatus.OK);
     }
 
+    //Returns one deck of the user, e.g. to show its title above its flashcards. 404 if it does not belong to the user
+    @GetMapping(value = "/{deckId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<DeckDto> getDeck(@RequestHeader("x-user-id") Integer userId,
+                                           @PathVariable("deckId") Long deckId) {
+        Deck deck = deckService.getDeck(userId, deckId);
+        return new ResponseEntity<>(deckMapper.toDto(deck), HttpStatus.OK);
+    }
+
     //Called when the user creates a deck. Returns the created deck, so the client gets its id
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<DeckDto> createDeck(@RequestHeader("x-user-id") Integer userId,

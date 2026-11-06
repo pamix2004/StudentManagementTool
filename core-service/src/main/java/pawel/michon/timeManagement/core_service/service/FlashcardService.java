@@ -1,0 +1,68 @@
+package pawel.michon.timeManagement.core_service.service;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import pawel.michon.timeManagement.core_service.dto.CreateFlashcardDto;
+import pawel.michon.timeManagement.core_service.entity.Deck;
+import pawel.michon.timeManagement.core_service.entity.Flashcard;
+import pawel.michon.timeManagement.core_service.entity.User;
+import pawel.michon.timeManagement.core_service.repository.DeckRepository;
+import pawel.michon.timeManagement.core_service.repository.FlashcardRepository;
+import pawel.michon.timeManagement.core_service.util.UserUtility;
+
+import java.util.List;
+
+@Service
+public class FlashcardService {
+    @Autowired
+    UserUtility userUtility;
+    @Autowired
+    DeckRepository deckRepository;
+    @Autowired
+    FlashcardRepository flashcardRepository;
+
+    //Front and back are TEXT columns (65535 bytes). 10000 characters fit even when every character takes 4 bytes
+    private static final int MAX_SIDE_LENGTH = 10000;
+
+    @Transactional(readOnly = true)
+    public List<Flashcard> getFlashcards(int userId, Long deckId) {
+        User user = userUtility.getUserOrThrow(userId);
+        //Checked first, so a missing deck gives 404 instead of an empty list
+        getDeckOrThrow(deckId, user.getId());
+        return flashcardRepository.findByDeck_IdAndDeck_User_IdOrderByIdAsc(deckId, user.getId());
+    }
+
+    @Transactional
+    public Flashcard createFlashcard(int userId, Long deckId, CreateFlashcardDto flashcardDto) {
+        if (flashcardDto == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Flashcard is missing");
+        }
+        String front = validateSide(flashcardDto.front(), "Front");
+        String back = validateSide(flashcardDto.back(), "Back");
+
+        User user = userUtility.getUserOrThrow(userId);
+        Deck deck = getDeckOrThrow(deckId, user.getId());
+        return flashcardRepository.save(new Flashcard(front, back, deck));
+    }
+
+    private Deck getDeckOrThrow(Long deckId, int userId) {
+        return deckRepository.findByIdAndUserId(deckId, userId).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Deck not found or you don't have access to it"));
+    }
+
+    //Returns the trimmed text of one side of the card, sideName is used in the error message
+    private String validateSide(String text, String sideName) {
+        if (text == null || text.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, sideName + " of the flashcard must not be empty");
+        }
+        String trimmed = text.trim();
+        if (trimmed.length() > MAX_SIDE_LENGTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    sideName + " of the flashcard must be at most " + MAX_SIDE_LENGTH + " characters long");
+        }
+        return trimmed;
+    }
+}

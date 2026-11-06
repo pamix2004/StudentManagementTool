@@ -74,3 +74,14 @@ export type Deck = {
   id: number;
   title: string;
 };
+
+// Mirrors FlashcardDto from the backend. Every flashcard belongs to one deck.
+export type Flashcard = {
+  id: number;
+  front: string;
+  back: string;
+  // How many times the user marked the card as known / unknown while learning.
+  correctAnswers: number;
+  incorrectAnswers: number;
+  deckId: number;
+};

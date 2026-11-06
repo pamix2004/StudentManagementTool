@@ -66,3 +66,29 @@ export async function createDeck(title: string): Promise<CreateDeckResult> {
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type GetDeckResult =
+  | { ok: true; deck: Deck }
+  | { ok: false; message: string };
+
+// Returns one deck of the logged-in user, e.g. to show its title on the deck page.
+// GET /core-service/deck/{deckId}, 404 if the deck does not exist or belongs to someone else.
+export async function getDeck(deckId: number): Promise<GetDeckResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/deck/${deckId}`);
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not load the deck. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, deck: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This deck was not found." };
+  }
+
+  return { ok: false, message: "Could not load the deck. Please try again later." };
+}

@@ -10,8 +10,8 @@ import java.util.Optional;
 @Repository
 public interface FlashcardRepository extends JpaRepository<Flashcard, Long> {
 
-    //All flashcards of a deck, only if the deck belongs to the user
-    List<Flashcard> findByDeck_IdAndDeck_User_Id(Long deckId, int userId);
+    //All flashcards of a deck, only if the deck belongs to the user. Oldest first, so the list keeps a stable order
+    List<Flashcard> findByDeck_IdAndDeck_User_IdOrderByIdAsc(Long deckId, int userId);
 
     //Finds the flashcard only if its deck belongs to the user, used before changing or deleting a flashcard
     Optional<Flashcard> findByIdAndDeck_User_Id(Long id, int userId);

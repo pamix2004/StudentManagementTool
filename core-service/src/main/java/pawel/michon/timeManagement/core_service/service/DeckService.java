@@ -29,6 +29,13 @@ public class DeckService {
         return deckRepository.findByUserIdOrderByIdAsc(user.getId());
     }
 
+    @Transactional(readOnly = true)
+    public Deck getDeck(int userId, Long deckId) {
+        User user = userUtility.getUserOrThrow(userId);
+        return deckRepository.findByIdAndUserId(deckId, user.getId()).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Deck not found or you don't have access to it"));
+    }
+
     @Transactional
     public Deck createDeck(int userId, CreateDeckDto deckDto) {
         if (deckDto == null || deckDto.title() == null || deckDto.title().isBlank()) {
