@@ -66,3 +66,9 @@ export type PomodoroDto = {
   // Set only while PAUSED: how much time was left when the session was paused.
   remaining_ms: number | null;
 };
+
+// Mirrors DeckDto from the backend. A deck is a named group of flashcards owned by one user.
+export type Deck = {
+  id: number;
+  title: string;
+};

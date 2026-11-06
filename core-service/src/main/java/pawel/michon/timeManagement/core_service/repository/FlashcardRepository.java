@@ -1,0 +1,18 @@
+package pawel.michon.timeManagement.core_service.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+import pawel.michon.timeManagement.core_service.entity.Flashcard;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface FlashcardRepository extends JpaRepository<Flashcard, Long> {
+
+    //All flashcards of a deck, only if the deck belongs to the user
+    List<Flashcard> findByDeck_IdAndDeck_User_Id(Long deckId, int userId);
+
+    //Finds the flashcard only if its deck belongs to the user, used before changing or deleting a flashcard
+    Optional<Flashcard> findByIdAndDeck_User_Id(Long id, int userId);
+}
