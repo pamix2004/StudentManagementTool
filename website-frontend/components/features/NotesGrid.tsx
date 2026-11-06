@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyboardEvent, SubmitEvent, useRef, useState, useTransition } from "react";
+import { KeyboardEvent, SubmitEvent, useState, useTransition } from "react";
 import {
   DndContext,
   DragEndEvent,
@@ -19,13 +19,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { generateKeyBetween } from "fractional-indexing";
-import type { Note } from "@/lib/types";
-import {
-  createNoteAction,
-  updateNoteBodyAction,
-  updateNotePositionAction,
-  updateNoteTitleAction,
-} from "@/app/notes/actions";
+import type { Note, Tag } from "@/lib/types";
+import { createNoteAction, updateNotePositionAction } from "@/app/notes/actions";
+import NoteDetails, { type NoteTextChanges } from "@/components/features/NoteDetails";
 
 // Fractional index keys must be compared by code point, localeCompare would break the order.
 function byPosition(a: Note, b: Note) {
@@ -34,146 +30,71 @@ function byPosition(a: Note, b: Note) {
   return 0;
 }
 
-type NoteTextChanges = { title?: string; body?: string };
+// Sorted by name, the same order the backend uses for the tags of a note.
+function byName(a: Tag, b: Tag): number {
+  return a.name.localeCompare(b.name);
+}
 
-function SortableNote({
-  note,
-  onTextChange,
-}: {
-  note: Note;
-  onTextChange: (noteId: number, changes: NoteTextChanges) => void;
-}) {
-  const [editing, setEditing] = useState<"title" | "body" | null>(null);
-  const [draft, setDraft] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  // Escape blurs the field too, so this tells handleBlur not to save.
-  const cancelledRef = useRef(false);
-
-  // Dragging is turned off while editing, otherwise selecting text with the mouse
-  // or pressing Space in the input would start moving the card.
+function SortableNote({ note, onOpen }: { note: Note; onOpen: (noteId: number) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: note.id,
-    disabled: editing !== null,
   });
 
-  function startEditing(field: "title" | "body") {
-    setEditing(field);
-    setDraft(note[field]);
-    setError(null);
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
-    if (event.key === "Escape") {
-      cancelledRef.current = true;
-      event.currentTarget.blur();
-    }
-    // Enter saves the title. In the body Enter adds a new line, so Ctrl/Cmd+Enter saves instead.
-    if (event.key === "Enter" && (editing === "title" || event.ctrlKey || event.metaKey)) {
+  // On the keyboard Enter opens the note and Space picks it up for dragging. During a keyboard
+  // drag Enter drops the note, so it is passed on to dnd-kit then instead.
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === "Enter" && !isDragging) {
       event.preventDefault();
-      event.currentTarget.blur();
+      onOpen(note.id);
+      return;
+    }
+    if (listeners !== undefined && listeners.onKeyDown !== undefined) {
+      listeners.onKeyDown(event);
     }
   }
 
-  // Saving happens on blur, so clicking outside the field also saves it.
-  async function handleBlur() {
-    const field = editing;
-    if (!field) return;
-
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      setEditing(null);
-      return;
-    }
-
-    const oldValue = note[field];
-    const newValue = draft.trim();
-    if (newValue === oldValue) {
-      setEditing(null);
-      return;
-    }
-    if (!newValue) {
-      setError(field === "title" ? "The note needs a title." : "The note cannot be empty.");
-      setEditing(null);
-      return;
-    }
-
-    // Show the new text right away and save it in the background.
-    setEditing(null);
-    onTextChange(note.id, { [field]: newValue });
-
-    const result =
-      field === "title"
-        ? await updateNoteTitleAction(note.id, newValue)
-        : await updateNoteBodyAction(note.id, newValue);
-    if (!result.ok) {
-      setError(`${result.message} The previous text was restored.`);
-      onTextChange(note.id, { [field]: oldValue });
-    }
+  let stateClass: string;
+  if (isDragging) {
+    stateClass = "relative z-10 border-accent shadow-md";
+  } else {
+    stateClass = "border-peach hover:border-accent/50 hover:shadow-sm";
   }
 
-  const fieldClass =
-    "w-full rounded border border-accent bg-cream px-2 py-1 text-sm text-stone-800 focus:outline-none";
+  let tagsRow = null;
+  if (note.tags.length > 0) {
+    tagsRow = (
+      <ul className="mt-2 flex flex-wrap gap-1">
+        {note.tags.map(function (tag) {
+          return (
+            <li key={tag.id} className="rounded border border-peach bg-cream px-1.5 py-0.5 text-xs text-stone-600">
+              {tag.name}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
 
   return (
+    // A click opens the note. dnd-kit swallows the click that ends a drag, so dropping a note does not open it.
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       {...attributes}
       {...listeners}
-      className={`flex cursor-grab flex-col rounded-md border bg-sand p-3 transition-colors duration-200 active:cursor-grabbing ${
-        isDragging ? "relative z-10 border-accent shadow-md" : "border-peach hover:shadow-sm"
-      }`}
+      onClick={() => onOpen(note.id)}
+      onKeyDown={handleKeyDown}
+      className={`flex cursor-grab flex-col rounded-md border bg-sand p-3 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-accent active:cursor-grabbing ${stateClass}`}
     >
-      {error && (
-        <p role="alert" className="mb-2 rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs text-red-700">
-          {error}
-        </p>
-      )}
       <div className="mb-2 flex items-start justify-between gap-2">
-        {editing === "title" ? (
-          <input
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onBlur={handleBlur}
-            autoFocus
-            aria-label="Note title"
-            className={`${fieldClass} font-semibold`}
-          />
-        ) : (
-          <h2
-            onClick={() => startEditing("title")}
-            title="Click to edit"
-            className="min-w-0 cursor-text wrap-break-word rounded px-1 -mx-1 text-sm font-semibold text-stone-800 transition-colors duration-200 hover:bg-cream"
-          >
-            {note.title}
-          </h2>
-        )}
+        <h2 className="min-w-0 wrap-break-word text-sm font-semibold text-stone-800">{note.title}</h2>
         <span className="shrink-0 rounded border border-peach bg-cream px-1.5 py-0.5 font-mono text-xs text-stone-600">
           {note.position}
         </span>
       </div>
-      {editing === "body" ? (
-        <textarea
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onBlur={handleBlur}
-          autoFocus
-          rows={4}
-          aria-label="Note text"
-          className={`${fieldClass} resize-y`}
-        />
-      ) : (
-        <p
-          onClick={() => startEditing("body")}
-          title="Click to edit"
-          className="cursor-text whitespace-pre-line rounded px-1 -mx-1 text-sm text-stone-800 transition-colors duration-200 hover:bg-cream"
-        >
-          {note.body}
-        </p>
-      )}
+      {/* Long notes are shortened here, the dialog shows the full text. */}
+      <p className="line-clamp-6 whitespace-pre-line wrap-break-word text-sm text-stone-800">{note.body}</p>
+      {tagsRow}
     </div>
   );
 }
@@ -185,6 +106,8 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
   const [addError, setAddError] = useState<string | null>(null);
   const [isAdding, startAdding] = useTransition();
   const [orderError, setOrderError] = useState<string | null>(null);
+  // The note shown in the details dialog. Only the id is kept, so the dialog always shows the current note.
+  const [openNoteId, setOpenNoteId] = useState<number | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -228,6 +151,82 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
   // Only title/body are merged, so a position changed by a drag in the meantime is kept.
   function handleTextChange(noteId: number, changes: NoteTextChanges) {
     setOrderedNotes((current) => current.map((n) => (n.id === noteId ? { ...n, ...changes } : n)));
+  }
+
+  // Adds or removes a single tag on the note shown in the dialog. Only that one tag is changed (not the whole
+  // list replaced), so when two quick clicks are saved at the same time, undoing one of them keeps the other.
+  // setOrderedNotes is given a function so it works on the newest notes, even if a drag changed them in the meantime.
+  function handleAddNoteTag(noteId: number, tag: Tag): void {
+    setOrderedNotes(function (current: Note[]): Note[] {
+      const updatedNotes: Note[] = [];
+      for (const note of current) {
+        if (note.id !== noteId) {
+          updatedNotes.push(note);
+          continue;
+        }
+
+        const newTags: Tag[] = [];
+        for (const existingTag of note.tags) {
+          if (existingTag.id !== tag.id) {
+            newTags.push(existingTag);
+          }
+        }
+        newTags.push(tag);
+        newTags.sort(byName);
+        // { ...note, tags: newTags } is a copy of the note with a new tags list. React only notices the change
+        // when the state contains a new object.
+        updatedNotes.push({ ...note, tags: newTags });
+      }
+      return updatedNotes;
+    });
+  }
+
+  function handleRemoveNoteTag(noteId: number, tagId: number): void {
+    setOrderedNotes(function (current: Note[]): Note[] {
+      const updatedNotes: Note[] = [];
+      for (const note of current) {
+        if (note.id !== noteId) {
+          updatedNotes.push(note);
+          continue;
+        }
+
+        const newTags: Tag[] = [];
+        for (const existingTag of note.tags) {
+          if (existingTag.id !== tagId) {
+            newTags.push(existingTag);
+          }
+        }
+        updatedNotes.push({ ...note, tags: newTags });
+      }
+      return updatedNotes;
+    });
+  }
+
+  function findOpenNote(): Note | null {
+    if (openNoteId === null) {
+      return null;
+    }
+    for (const note of orderedNotes) {
+      if (note.id === openNoteId) {
+        return note;
+      }
+    }
+    return null;
+  }
+
+  // Rendered outside the grid, so pressing the mouse inside the dialog cannot start dragging a note.
+  const openNote = findOpenNote();
+  let noteDialog = null;
+  if (openNote !== null) {
+    noteDialog = (
+      <NoteDetails
+        note={openNote}
+        onTextChange={handleTextChange}
+        onAddTag={handleAddNoteTag}
+        onRemoveTag={handleRemoveNoteTag}
+        onClose={() => setOpenNoteId(null)}
+      />
+    );
   }
 
   function handleAdd(event: SubmitEvent<HTMLFormElement>) {
@@ -294,11 +293,12 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
         <SortableContext items={orderedNotes.map((n) => n.id)} strategy={rectSortingStrategy}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
             {orderedNotes.map((note) => (
-              <SortableNote key={note.id} note={note} onTextChange={handleTextChange} />
+              <SortableNote key={note.id} note={note} onOpen={setOpenNoteId} />
             ))}
           </div>
         </SortableContext>
       </DndContext>
+      {noteDialog}
     </>
   );
 }

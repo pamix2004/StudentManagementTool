@@ -59,4 +59,19 @@ public class NoteController {
 
         return new ResponseEntity<>(noteMapper.toDto(note), HttpStatus.OK);
     }
+
+    //Called when the user picks one of their tags in the note details dialog. Returns the note with its new list of tags
+    //PUT because calling it again with the same tag changes nothing
+    @PutMapping("/{noteId}/tags/{tagId}")
+    public ResponseEntity<NoteDto> addTagToNote(@RequestHeader("x-user-id") Integer userId, @PathVariable("noteId") Long noteId, @PathVariable("tagId") Long tagId){
+        Note note = noteService.addTagToNote(userId, noteId, tagId);
+        return new ResponseEntity<>(noteMapper.toDto(note), HttpStatus.OK);
+    }
+
+    //Called when the user clicks "x" on a tag of the note. Only removes the tag from this note, the tag itself is kept
+    @DeleteMapping("/{noteId}/tags/{tagId}")
+    public ResponseEntity<NoteDto> removeTagFromNote(@RequestHeader("x-user-id") Integer userId, @PathVariable("noteId") Long noteId, @PathVariable("tagId") Long tagId){
+        Note note = noteService.removeTagFromNote(userId, noteId, tagId);
+        return new ResponseEntity<>(noteMapper.toDto(note), HttpStatus.OK);
+    }
 }

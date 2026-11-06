@@ -60,6 +60,10 @@ public class Tag {
     @OneToMany(mappedBy = "tag", cascade = CascadeType.REMOVE)
     private List<KanbanCardTag> kanbanCardTags = new ArrayList<>();
 
+    //Rows of notes_tags that use this tag. Removing the tag through JPA removes these rows first
+    @OneToMany(mappedBy = "tag", cascade = CascadeType.REMOVE)
+    private List<NoteTag> noteTags = new ArrayList<>();
+
 
     @Override
     public String toString() {

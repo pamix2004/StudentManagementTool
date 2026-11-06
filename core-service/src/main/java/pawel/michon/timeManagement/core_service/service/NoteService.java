@@ -10,8 +10,12 @@ import pawel.michon.timeManagement.core_service.dto.UpdateNoteBodyDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateNotePositionDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateNoteTitleDto;
 import pawel.michon.timeManagement.core_service.entity.Note;
+import pawel.michon.timeManagement.core_service.entity.NoteTag;
+import pawel.michon.timeManagement.core_service.entity.Tag;
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.repository.NoteRepository;
+import pawel.michon.timeManagement.core_service.repository.NoteTagRepository;
+import pawel.michon.timeManagement.core_service.repository.TagRepository;
 import pawel.michon.timeManagement.core_service.util.FractionalIndexUtils;
 import pawel.michon.timeManagement.core_service.util.UserUtility;
 
@@ -23,6 +27,10 @@ public class NoteService {
     UserUtility userUtility;
     @Autowired
     NoteRepository noteRepository;
+    @Autowired
+    NoteTagRepository noteTagRepository;
+    @Autowired
+    TagRepository tagRepository;
 
     //Same as the varchar(255) size of the position column
     private static final int MAX_POSITION_LENGTH = 255;
@@ -31,6 +39,7 @@ public class NoteService {
     //Same as the size of the TEXT body column
     private static final int MAX_BODY_LENGTH = 65535;
 
+    @Transactional(readOnly = true)
     public List<Note> getNotes(int userId){
         User user =  userUtility.getUserOrThrow(userId);
         return noteRepository.findByUser(user);
@@ -95,6 +104,61 @@ public class NoteService {
 
         note.setBody(bodyDto.body());
         return noteRepository.save(note);
+    }
+
+    /**
+     * Attaches one of the user's tags to a note (adds a row to notes_tags).
+     * Both the note and the tag must belong to the user.
+     * If the tag is already attached nothing changes, so sending the same request twice is not an error.
+     * */
+    @Transactional
+    public Note addTagToNote(int userId, long noteId, Long tagId){
+        //Also checks that the user exists
+        User user = userUtility.getUserOrThrow(userId);
+        Note note = getNoteOfUserOrThrow(noteId, user);
+
+        //The same 404 for a missing tag and someone else's tag, so nobody can attach tags of other users
+        Tag tag = tagRepository.findByIdAndUserId(tagId, userId).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Tag not found or you don't have access to it"));
+
+        if(findNoteTag(note, tagId) != null){
+            return note;
+        }
+
+        NoteTag savedNoteTag = noteTagRepository.save(new NoteTag(note, tag));
+        //Also added to the note itself, so the returned note already contains the new tag
+        note.getNoteTags().add(savedNoteTag);
+        return note;
+    }
+
+    /**
+     * Detaches a tag from a note (deletes its row from notes_tags). The tag itself and the note stay.
+     * If the tag is not attached nothing changes, so sending the same request twice is not an error.
+     * */
+    @Transactional
+    public Note removeTagFromNote(int userId, long noteId, Long tagId){
+        User user = userUtility.getUserOrThrow(userId);
+        Note note = getNoteOfUserOrThrow(noteId, user);
+
+        NoteTag noteTag = findNoteTag(note, tagId);
+        if(noteTag == null){
+            return note;
+        }
+
+        noteTagRepository.delete(noteTag);
+        //Also removed from the note itself, so the returned note no longer contains the tag
+        note.getNoteTags().remove(noteTag);
+        return note;
+    }
+
+    //Returns the row of notes_tags that connects the note with the tag, or null when the tag is not attached
+    private NoteTag findNoteTag(Note note, Long tagId){
+        for (NoteTag noteTag : note.getNoteTags()) {
+            if(noteTag.getTag().getId().equals(tagId)){
+                return noteTag;
+            }
+        }
+        return null;
     }
 
     //The same 404 for a missing note and someone else's note, so nobody can probe ids of other users

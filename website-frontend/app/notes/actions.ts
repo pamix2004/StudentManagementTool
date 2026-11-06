@@ -1,7 +1,9 @@
 "use server";
 
 import {
+  addTagToNote,
   createNote,
+  removeTagFromNote,
   updateNoteBody,
   updateNotePosition,
   updateNoteTitle,
@@ -9,6 +11,7 @@ import {
   type UpdateNoteResult,
   type UpdateNotePositionResult,
 } from "@/lib/api/notes";
+import { getTags, type GetTagsResult } from "@/lib/api/tags";
 
 // Runs on the server so the auth cookie can be read and the backend URL stays hidden from the browser.
 export async function createNoteAction(title: string, body: string, position: string): Promise<CreateNoteResult> {
@@ -45,4 +48,17 @@ export async function updateNoteBodyAction(noteId: number, body: string): Promis
   }
 
   return updateNoteBody(noteId, trimmedBody);
+}
+
+// The user's tags, offered in the note details dialog so they can be added to a note.
+export async function getTagsAction(): Promise<GetTagsResult> {
+  return getTags();
+}
+
+export async function addTagToNoteAction(noteId: number, tagId: number): Promise<UpdateNoteResult> {
+  return addTagToNote(noteId, tagId);
+}
+
+export async function removeTagFromNoteAction(noteId: number, tagId: number): Promise<UpdateNoteResult> {
+  return removeTagFromNote(noteId, tagId);
 }

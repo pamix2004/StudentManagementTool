@@ -4,6 +4,9 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Entity
 @Table(name = "notes")
 @Getter
@@ -25,4 +28,9 @@ public class Note {
     @JoinColumn(name = "user_id")
     @ManyToOne(fetch = FetchType.LAZY)
     private User user;
+
+    //Rows of notes_tags that point to this note. mappedBy means NoteTag owns the relation,
+    //so this list does not add any column to notes
+    @OneToMany(mappedBy = "note", cascade = CascadeType.REMOVE)
+    private List<NoteTag> noteTags = new ArrayList<>();
 }

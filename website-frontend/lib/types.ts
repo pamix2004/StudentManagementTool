@@ -3,6 +3,8 @@ export type Note = {
   title: string;
   body: string;
   position: string;
+  // Sorted by name by the backend.
+  tags: Tag[];
 };
 
 export type KanbanColumn = {
