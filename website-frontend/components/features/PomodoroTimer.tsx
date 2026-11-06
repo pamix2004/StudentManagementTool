@@ -1,15 +1,17 @@
 "use client";
 
-// Client component: it runs a Web Worker and plays sound, which only exist in the browser.
+// Client component: it runs a Web Worker, plays sound and listens to live updates, which only exist in the browser.
 
 import { SubmitEvent, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
+  acknowledgePomodoroAction,
   getPomodoroAction,
   pausePomodoroAction,
   resumePomodoroAction,
   startPomodoroAction,
 } from "@/app/pomodoro/actions";
 import type { PomodoroActionResult } from "@/lib/api/pomodoro";
+import { isSamePomodoro, isSameTime, isSessionActive } from "@/lib/pomodoroSession";
 import type { PomodoroDto } from "@/lib/types";
 import type { PomodoroWorkerMessage, PomodoroWorkerRequest } from "@/components/features/pomodoroWorker";
 
@@ -115,10 +117,22 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
   const [millisecondsLeft, setMillisecondsLeft] = useState<number | null>(null);
   const [alarmRinging, setAlarmRinging] = useState(false);
   const [soundBlocked, setSoundBlocked] = useState(false);
+  // True when the browser gave up on the live updates connection (e.g. logged out, backend down).
+  const [liveUpdatesLost, setLiveUpdatesLost] = useState(false);
 
   // useRef keeps a value between renders without causing a re-render, like a field of a class.
   const audioContextRef = useRef<AudioContext | null>(null);
   const oscillatorRef = useRef<OscillatorNode | null>(null);
+  // Copy of the pomodoro state for the live updates listener, which is created once and
+  // would otherwise only ever see the state from the first render.
+  const pomodoroRef = useRef<PomodoroDto | null>(initialPomodoro);
+
+  useEffect(
+    function () {
+      pomodoroRef.current = pomodoro;
+    },
+    [pomodoro]
+  );
 
   // End time of the running session, null while paused or when there is no session.
   let runningExpiresAt: string | null = null;
@@ -197,8 +211,66 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     };
   }, []);
 
+  // Live updates: the backend pushes every change of the timer made on any device (another tab, the Android app).
+  // Runs once when the page opens. EventSource reconnects by itself when the connection drops,
+  // and the backend sends the current timer on every (re)connect, so nothing missed in between is lost.
+  useEffect(function () {
+    const source = new EventSource("/api/pomodoro/events");
+
+    source.addEventListener("pomodoro", function (event: MessageEvent<string>) {
+      const newPomodoro: PomodoroDto = JSON.parse(event.data);
+      const current = pomodoroRef.current;
+
+      if (newPomodoro.status === "ACKNOWLEDGED") {
+        // The alarm was stopped on some device. Only a tab that still shows that same session reacts,
+        // a tab showing the start form or a newer session ignores it.
+        if (current === null || current.status !== "RUNNING") {
+          return;
+        }
+        if (!isSameTime(current.expires_at, newPomodoro.expires_at)) {
+          return;
+        }
+        // The new status ends the worker effect above, and its cleanup stops the sound.
+        setAlarmRinging(false);
+        setSoundBlocked(false);
+      } else if (!isSessionActive(newPomodoro)) {
+        // A session that finished but was not acknowledged: this tab's own worker notices that.
+        return;
+      }
+
+      // E.g. the answer to this tab's own action, which already arrived as the action's result.
+      if (isSamePomodoro(current, newPomodoro)) {
+        return;
+      }
+      setError(null);
+      setShowForm(false);
+      setMillisecondsLeft(null);
+      setPomodoro(newPomodoro);
+    });
+
+    source.addEventListener("open", function () {
+      setLiveUpdatesLost(false);
+    });
+
+    source.addEventListener("error", function () {
+      // While readyState is CONNECTING the browser retries by itself, CLOSED means it gave up.
+      if (source.readyState === EventSource.CLOSED) {
+        setLiveUpdatesLost(true);
+      }
+    });
+
+    return function () {
+      source.close();
+    };
+  }, []);
+
   // Shows the given timer state. A new end time restarts the worker through the effect above.
   function showPomodoro(newPomodoro: PomodoroDto | null): void {
+    // The same state may already have arrived through the live updates, nothing to change then.
+    if (isSamePomodoro(pomodoroRef.current, newPomodoro)) {
+      setShowForm(false);
+      return;
+    }
     setMillisecondsLeft(null);
     setShowForm(false);
     setPomodoro(newPomodoro);
@@ -258,9 +330,15 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     setBusy(false);
   }
 
-  function handleStopAlarm(): void {
+  // Stops the sound here right away, then tells the backend, which stops the alarm on the other devices.
+  async function handleStopAlarm(): Promise<void> {
     stopAlarmSound(oscillatorRef);
     setAlarmRinging(false);
+
+    setBusy(true);
+    const result = await acknowledgePomodoroAction();
+    await handleActionResult(result);
+    setBusy(false);
   }
 
   // Goes back to the form after a finished session, the last typed length is kept.
@@ -286,6 +364,15 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     errorMessage = (
       <p role="alert" className="mt-3 rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-left text-sm text-red-700">
         {error}
+      </p>
+    );
+  }
+
+  let liveUpdatesNote: ReactNode = null;
+  if (liveUpdatesLost) {
+    liveUpdatesNote = (
+      <p className="mt-3 text-sm text-stone-500">
+        Changes made on your other devices are not shown here. Reload the page to try again.
       </p>
     );
   }
@@ -334,6 +421,7 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
         </form>
         {errorMessage}
         {backToPaused}
+        {liveUpdatesNote}
       </div>
     );
   }
@@ -362,6 +450,23 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
           </button>
         </div>
         {errorMessage}
+        {liveUpdatesNote}
+      </div>
+    );
+  }
+
+  // The alarm was stopped, here or on another device. Disabled while busy, so the answer to
+  // "Stop alarm" cannot bring this view back after the user already moved on to the form.
+  if (pomodoro.status === "ACKNOWLEDGED") {
+    return (
+      <div className="mx-auto max-w-sm rounded-md border border-peach bg-sand p-6 text-center shadow-sm">
+        <p className="text-6xl font-semibold tabular-nums text-stone-800">{formatTime(0)}</p>
+        <p className="mt-2 text-stone-600">Session finished.</p>
+        <button type="button" onClick={handleStartNewSession} disabled={busy} className={`mt-6 ${secondaryButtonClass}`}>
+          Start a new session
+        </button>
+        {errorMessage}
+        {liveUpdatesNote}
       </div>
     );
   }
@@ -404,7 +509,7 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     );
   } else if (millisecondsLeft === 0) {
     bottomPanel = (
-      <button type="button" onClick={handleStartNewSession} className={`mt-6 ${secondaryButtonClass}`}>
+      <button type="button" onClick={handleStartNewSession} disabled={busy} className={`mt-6 ${secondaryButtonClass}`}>
         Start a new session
       </button>
     );
@@ -426,6 +531,7 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
       <p className="mt-2 text-stone-600">{statusText}</p>
       {bottomPanel}
       {errorMessage}
+      {liveUpdatesNote}
     </div>
   );
 }

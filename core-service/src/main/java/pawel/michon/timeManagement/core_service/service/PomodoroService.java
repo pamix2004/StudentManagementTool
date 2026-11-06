@@ -106,6 +106,26 @@ public class PomodoroService {
         return pomodoroTimerRepository.save(timer);
     }
 
+    /**
+     * Marks a finished session as acknowledged, i.e. the user stopped the alarm on one of their devices.
+     * Calling it again is fine, two devices may stop the alarm at the same moment.
+     * A session that has not finished yet is rejected, so a stray click cannot end it early.
+     * */
+    @Transactional
+    public PomodoroTimer acknowledgeSession(Integer userId) {
+        PomodoroTimer timer = getTimerOrThrow(userId);
+        if (timer.getStatus() == PomodoroTimerStatus.ACKNOWLEDGED) {
+            return timer;
+        }
+        if (timer.getStatus() != PomodoroTimerStatus.RUNNING || isRunning(timer, Instant.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "There is no finished Pomodoro session to acknowledge");
+        }
+
+        //expiresAt is kept, so it is still visible when the session ended
+        timer.setStatus(PomodoroTimerStatus.ACKNOWLEDGED);
+        return pomodoroTimerRepository.save(timer);
+    }
+
     //There is no IDLE status: a RUNNING timer whose end time has passed counts as finished
     private boolean isRunning(PomodoroTimer timer, Instant now) {
         return timer.getStatus() == PomodoroTimerStatus.RUNNING

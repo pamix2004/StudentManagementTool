@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  acknowledgePomodoro,
   getPomodoro,
   pausePomodoro,
   resumePomodoro,
@@ -24,4 +25,8 @@ export async function pausePomodoroAction(): Promise<PomodoroActionResult> {
 
 export async function resumePomodoroAction(): Promise<PomodoroActionResult> {
   return resumePomodoro();
+}
+
+export async function acknowledgePomodoroAction(): Promise<PomodoroActionResult> {
+  return acknowledgePomodoro();
 }

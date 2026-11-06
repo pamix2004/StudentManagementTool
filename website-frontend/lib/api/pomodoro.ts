@@ -1,6 +1,7 @@
 import { unstable_rethrow } from "next/navigation";
 import { fetchApi, readErrorMessage } from "@/lib/apiClient";
 import type { PomodoroDto } from "@/lib/types";
+import { isSessionActive } from "@/lib/pomodoroSession";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
@@ -8,23 +9,11 @@ export type GetPomodoroResult =
   | { ok: true; pomodoro: PomodoroDto | null }
   | { ok: false; message: string };
 
-// Result of start / pause / resume. conflict is true when the backend rejected the action
+// Result of start / pause / resume / acknowledge. conflict is true when the backend rejected the action
 // because the timer was in a different state (e.g. changed on another device), so the page should reload it.
 export type PomodoroActionResult =
   | { ok: true; pomodoro: PomodoroDto }
   | { ok: false; message: string; conflict: boolean };
-
-// The backend has no "idle" status: a RUNNING timer whose end time has passed is finished.
-// Returns false for such a timer and for an ACKNOWLEDGED one, so the page shows the start form.
-function isSessionActive(pomodoro: PomodoroDto): boolean {
-  if (pomodoro.status === "PAUSED") {
-    return true;
-  }
-  if (pomodoro.status === "RUNNING" && pomodoro.expires_at !== null) {
-    return new Date(pomodoro.expires_at).getTime() > Date.now();
-  }
-  return false;
-}
 
 // Returns the user's current session, or null when there is none (never started, finished or acknowledged).
 // GET /core-service/pomodoro, returns 200 with PomodoroDto or 204 if the user has no timer yet.
@@ -81,7 +70,7 @@ async function readActionResponse(response: Response, actionName: string): Promi
   return { ok: false, message: `Could not ${actionName} the Pomodoro timer (status ${response.status}).`, conflict: false };
 }
 
-// Sends a POST without a body to /core-service/pomodoro/pause or /resume.
+// Sends a POST without a body to /core-service/pomodoro/pause, /resume or /acknowledge.
 async function postPomodoroAction(path: string, actionName: string): Promise<PomodoroActionResult> {
   let response: Response;
   try {
@@ -121,4 +110,11 @@ export async function pausePomodoro(): Promise<PomodoroActionResult> {
 // POST /core-service/pomodoro/resume, returns PomodoroDto. 409 if no session is paused.
 export async function resumePomodoro(): Promise<PomodoroActionResult> {
   return postPomodoroAction("resume", "resume");
+}
+
+// Marks the finished session as acknowledged (the alarm was stopped), so every other device stops its alarm too.
+// POST /core-service/pomodoro/acknowledge, returns PomodoroDto with status ACKNOWLEDGED.
+// 409 if the session has not finished yet. Calling it on an already acknowledged session is fine.
+export async function acknowledgePomodoro(): Promise<PomodoroActionResult> {
+  return postPomodoroAction("acknowledge", "stop the alarm of");
 }
