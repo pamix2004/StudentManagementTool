@@ -35,9 +35,32 @@ export default function ModalForLearningFlashcards({
   const [roundNumber, setRoundNumber] = useState(1);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [backVisible, setBackVisible] = useState(false);
+  // Becomes true the first time the answer of the current card is shown and stays true even if
+  // the user turns the card back to the question. Only then can the user mark the answer.
+  const [answerRevealed, setAnswerRevealed] = useState(false);
   // Cards marked as incorrect in the current round. They are repeated in the next round.
   const [incorrectCards, setIncorrectCards] = useState<Flashcard[]>([]);
   const [phase, setPhase] = useState<LearningPhase>("learning");
+
+    // How many cards of the current round have been answered so far.
+    // After the last answer, currentIndex stays on the last card (it is not increased),
+    // so outside the "learning" phase the whole round counts as answered.
+    let answeredCount: number;
+    if (phase === "learning") {
+    answeredCount = currentIndex;
+    } else {
+    answeredCount = roundCards.length;
+    }
+    const correctSoFar = answeredCount - incorrectCards.length;
+
+
+  // Turns the card to the other side. Used by clicking the card and by the "Show answer" button.
+  function toggleSide(): void {
+    if (!backVisible) {
+      setAnswerRevealed(true);
+    }
+    setBackVisible(!backVisible);
+  }
 
   function handleAnswer(answeredCorrectly: boolean): void {
     const currentCard = roundCards[currentIndex];
@@ -52,6 +75,7 @@ export default function ModalForLearningFlashcards({
     }
     setIncorrectCards(updatedIncorrectCards);
     setBackVisible(false);
+    setAnswerRevealed(false);
 
     const isLastCardOfRound = currentIndex === roundCards.length - 1;
     if (!isLastCardOfRound) {
@@ -82,6 +106,7 @@ export default function ModalForLearningFlashcards({
     setCurrentIndex(0);
     setRoundNumber(1);
     setBackVisible(false);
+    setAnswerRevealed(false);
     setPhase("learning");
   }
 
@@ -155,19 +180,55 @@ export default function ModalForLearningFlashcards({
       toggleLabel = "Show answer";
     }
 
+    // The Incorrect / Correct buttons appear only after the answer was shown.
+    // Before that a short hint of the same height is shown, so the layout does not jump.
+    let answerButtons;
+    if (answerRevealed) {
+      answerButtons = (
+        <div className="flex gap-2 motion-safe:animate-[fade-in_150ms_ease-out]">
+          <button type="button" onClick={() => handleAnswer(false)} className={incorrectButtonClass}>
+            Incorrect
+          </button>
+          <button type="button" onClick={() => handleAnswer(true)} className={correctButtonClass}>
+            Correct
+          </button>
+        </div>
+      );
+    } else {
+      answerButtons = (
+        <p className="border border-transparent py-2 text-center text-sm text-stone-500">
+          Show the answer, then mark whether you knew it.
+        </p>
+      );
+    }
+
     content = (
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between text-sm text-stone-600">
           <span>Round {roundNumber}</span>
           <span>
             Card {currentIndex + 1} of {roundCards.length}
+            {/* Correct:{correctSoFar}
+            Incorrect:{incorrectCards.length} */}
           </span>
         </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-peach">
-          <div
-            className="h-full rounded-full bg-accent motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out"
-            style={{ width: `${progressPercent}%` }}
-          />
+        <div className="h-1.5 w-full flex overflow-hidden rounded-full bg-peach">
+
+
+        <div className={`h-full bg-green-200`}
+        style={{flexBasis:`${(correctSoFar/roundCards.length)*100}%`}}
+        >
+            
+        </div>    
+
+        <div className={`h-full bg-accent`}
+        style={{flexBasis:`${(incorrectCards.length/roundCards.length)*100}%`}}
+        >
+            
+        </div>         
+
+          
+          
         </div>
 
         <FlipCard
@@ -176,21 +237,14 @@ export default function ModalForLearningFlashcards({
           key={`${roundNumber}-${currentCard.id}`}
           flashcard={currentCard}
           backVisible={backVisible}
-          onToggle={() => setBackVisible(!backVisible)}
+          onToggle={toggleSide}
         />
 
-        <button type="button" onClick={() => setBackVisible(!backVisible)} className={secondaryButtonClass}>
+        <button type="button" onClick={toggleSide} className={secondaryButtonClass}>
           {toggleLabel}
         </button>
 
-        <div className="flex gap-2">
-          <button type="button" onClick={() => handleAnswer(false)} className={incorrectButtonClass}>
-            Incorrect
-          </button>
-          <button type="button" onClick={() => handleAnswer(true)} className={correctButtonClass}>
-            Correct
-          </button>
-        </div>
+        {answerButtons}
       </div>
     );
   }
