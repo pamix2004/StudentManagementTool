@@ -1,5 +1,9 @@
 package pawel.michon.timeManagement.core_service.service;
 
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -29,7 +33,16 @@ public class PomodoroEventService {
     //Idle connections are closed by proxies, and a closed tab is only noticed when something is sent to it
     private static final long HEARTBEAT_INTERVAL_MS = 20_000;
 
+    private static final Logger log = LoggerFactory.getLogger(PomodoroEventService.class);
+
     private final Map<Integer, List<SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
+
+    //Only used to print how busy the database connection pool is
+    private final HikariDataSource dataSource;
+
+    public PomodoroEventService(HikariDataSource dataSource) {
+        this.dataSource = dataSource;
+    }
 
     public SseEmitter subscribe(Integer userId) {
         SseEmitter emitter = new SseEmitter(CONNECTION_TIMEOUT_MS);
@@ -47,6 +60,7 @@ public class PomodoroEventService {
         emitter.onError(error -> remove(userId, emitter));
         //Ending the response normally lets the browser reconnect instead of getting an error status
         emitter.onTimeout(emitter::complete);
+        logConnectionStats("SSE connection opened", userId);
         return emitter;
     }
 
@@ -86,12 +100,45 @@ public class PomodoroEventService {
     }
 
     private void remove(Integer userId, SseEmitter emitter) {
+        //remove() can be called more than once for the same connection (e.g. onError and then onCompletion),
+        //so the stats are printed only when the connection was really removed
+        boolean[] removed = {false};
         emittersByUser.computeIfPresent(userId, (id, emitters) -> {
-            emitters.remove(emitter);
+            removed[0] = emitters.remove(emitter);
             if (emitters.isEmpty()) {
                 return null;
             }
             return emitters;
         });
+        if (removed[0]) {
+            logConnectionStats("SSE connection closed", userId);
+        }
+    }
+
+    //Prints the number of open SSE connections (all and of this user) and the state of the database connection pool
+    private void logConnectionStats(String reason, Integer userId) {
+        int totalConnections = 0;
+        for (List<SseEmitter> emitters : emittersByUser.values()) {
+            totalConnections += emitters.size();
+        }
+
+        int userConnections = 0;
+        List<SseEmitter> userEmitters = emittersByUser.get(userId);
+        if (userEmitters != null) {
+            userConnections = userEmitters.size();
+        }
+
+        log.info("{} (user {}): SSE connections total={}, for this user={}",
+                reason, userId, totalConnections, userConnections);
+
+        //Null until the pool has started, which happens on the first query
+        HikariPoolMXBean pool = dataSource.getHikariPoolMXBean();
+        if (pool == null) {
+            log.info("Database pool not started yet");
+            return;
+        }
+        log.info("Database pool: active (in use)={}, idle={}, total={}, max={}, threads waiting for a connection={}",
+                pool.getActiveConnections(), pool.getIdleConnections(), pool.getTotalConnections(),
+                dataSource.getMaximumPoolSize(), pool.getThreadsAwaitingConnection());
     }
 }
