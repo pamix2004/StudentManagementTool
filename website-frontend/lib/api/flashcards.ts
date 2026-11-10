@@ -67,3 +67,70 @@ export async function createFlashcard(deckId: number, front: string, back: strin
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type UpdateFlashcardResult =
+  | { ok: true; flashcard: Flashcard }
+  | { ok: false; message: string };
+
+// Replaces the front and back of a flashcard. The answer counters are not changed.
+// PATCH /core-service/deck/{deckId}/flashcards/{flashcardId} with { "front": "...", "back": "..." },
+// returns 200 with the updated FlashcardDto.
+export async function updateFlashcard(
+  deckId: number,
+  flashcardId: number,
+  front: string,
+  back: string,
+): Promise<UpdateFlashcardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/deck/${deckId}/flashcards/${flashcardId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ front: front, back: back }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not save the flashcard. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, flashcard: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This flashcard no longer exists. Please reload the page." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "The flashcard was rejected.");
+    return { ok: false, message: `Could not save the flashcard: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+export type DeleteFlashcardResult = { ok: true } | { ok: false; message: string };
+
+// Deletes one flashcard from a deck.
+// DELETE /core-service/deck/{deckId}/flashcards/{flashcardId}, returns 204 with no body.
+export async function deleteFlashcard(deckId: number, flashcardId: number): Promise<DeleteFlashcardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/deck/${deckId}/flashcards/${flashcardId}`, {
+      method: "DELETE",
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not delete the flashcard. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This flashcard no longer exists. Please reload the page." };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

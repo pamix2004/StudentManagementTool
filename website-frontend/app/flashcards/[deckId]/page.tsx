@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import DeckHeader from "@/components/features/DeckHeader";
 import FlashcardsList from "@/components/features/FlashcardsList";
 import { getDeck } from "@/lib/api/decks";
 import { getFlashcards } from "@/lib/api/flashcards";
@@ -26,7 +27,7 @@ async function Deck({ params }: { params: Promise<{ deckId: string }> }) {
 
   return (
     <>
-      <h1 className="mb-4 break-words text-xl font-semibold">{deckResult.deck.title}</h1>
+      <DeckHeader deck={deckResult.deck} />
       <FlashcardsList deckId={deckId} flashcards={flashcardsResult.flashcards} />
     </>
   );

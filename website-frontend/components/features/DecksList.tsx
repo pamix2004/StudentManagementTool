@@ -1,33 +1,31 @@
 "use client";
 
-// Client component because it keeps the list of decks and whether the "New deck" modal is open.
+// Client component because it keeps whether the "New deck" modal is open.
 
 import { useState } from "react";
 import Link from "next/link";
 import CreateDeckModal from "@/components/features/CreateDeckModal";
 import type { Deck } from "@/lib/types";
 
+// The decks are rendered straight from the prop and never copied into state.
+// Next.js keeps this page alive (hidden) when the user goes to a deck page, so a copy in useState
+// would keep showing old data after a deck is created, renamed or deleted.
+// The server actions call revalidatePath("/flashcards"), which sends a fresh "decks" prop.
 export default function DecksList({ decks }: { decks: Deck[] }) {
-  const [deckList, setDeckList] = useState<Deck[]>(decks);
   const [modalOpen, setModalOpen] = useState(false);
 
-  function handleCreated(newDeck: Deck): void {
-    const updated: Deck[] = [];
-    for (const deck of deckList) {
-      updated.push(deck);
-    }
-    updated.push(newDeck);
-    setDeckList(updated);
+  function handleCreated(): void {
+    // No need to add the deck here: createDeckAction revalidates this page and the new deck arrives in "decks".
     setModalOpen(false);
   }
 
   let list;
-  if (deckList.length === 0) {
+  if (decks.length === 0) {
     list = <p className="text-stone-500">No decks yet. Create one to start adding flashcards.</p>;
   } else {
     list = (
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {deckList.map(function (deck) {
+        {decks.map(function (deck) {
           return (
             <li key={deck.id}>
               {/* The whole card is a link to the deck page with its flashcards. */}
@@ -50,10 +48,10 @@ export default function DecksList({ decks }: { decks: Deck[] }) {
   }
 
   let countLabel: string;
-  if (deckList.length === 1) {
+  if (decks.length === 1) {
     countLabel = "1 deck";
   } else {
-    countLabel = `${deckList.length} decks`;
+    countLabel = `${decks.length} decks`;
   }
 
   return (

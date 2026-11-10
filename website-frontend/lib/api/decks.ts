@@ -92,3 +92,62 @@ export async function getDeck(deckId: number): Promise<GetDeckResult> {
 
   return { ok: false, message: "Could not load the deck. Please try again later." };
 }
+
+export type UpdateDeckResult =
+  | { ok: true; deck: Deck }
+  | { ok: false; message: string };
+
+// Renames a deck. Its flashcards are not changed.
+// PATCH /core-service/deck/{deckId} with { "title": "..." }, returns 200 with the updated DeckDto.
+export async function updateDeck(deckId: number, title: string): Promise<UpdateDeckResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/deck/${deckId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: title }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not rename the deck. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, deck: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This deck no longer exists. Please reload the page." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "The title was rejected.");
+    return { ok: false, message: `Could not rename the deck: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+export type DeleteDeckResult = { ok: true } | { ok: false; message: string };
+
+// Deletes a deck together with all of its flashcards.
+// DELETE /core-service/deck/{deckId}, returns 204 with no body.
+export async function deleteDeck(deckId: number): Promise<DeleteDeckResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/deck/${deckId}`, { method: "DELETE" });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not delete the deck. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This deck no longer exists. Please reload the page." };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

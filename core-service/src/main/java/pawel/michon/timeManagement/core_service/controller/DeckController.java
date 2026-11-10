@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import pawel.michon.timeManagement.core_service.dto.CreateDeckDto;
 import pawel.michon.timeManagement.core_service.dto.DeckDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateDeckDto;
 import pawel.michon.timeManagement.core_service.entity.Deck;
 import pawel.michon.timeManagement.core_service.mapper.DeckMapper;
 import pawel.michon.timeManagement.core_service.service.DeckService;
@@ -47,5 +48,22 @@ public class DeckController {
                                               @RequestBody CreateDeckDto deckDto) {
         Deck deck = deckService.createDeck(userId, deckDto);
         return new ResponseEntity<>(deckMapper.toDto(deck), HttpStatus.CREATED);
+    }
+
+    //Called when the user renames a deck. Returns the updated deck
+    @PatchMapping(value = "/{deckId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<DeckDto> updateDeck(@RequestHeader("x-user-id") Integer userId,
+                                              @PathVariable("deckId") Long deckId,
+                                              @RequestBody UpdateDeckDto deckDto) {
+        Deck deck = deckService.updateDeck(userId, deckId, deckDto);
+        return new ResponseEntity<>(deckMapper.toDto(deck), HttpStatus.OK);
+    }
+
+    //Called when the user deletes a deck. Its flashcards are deleted too
+    @DeleteMapping("/{deckId}")
+    public ResponseEntity<Void> deleteDeck(@RequestHeader("x-user-id") Integer userId,
+                                           @PathVariable("deckId") Long deckId) {
+        deckService.deleteDeck(userId, deckId);
+        return ResponseEntity.noContent().build();
     }
 }

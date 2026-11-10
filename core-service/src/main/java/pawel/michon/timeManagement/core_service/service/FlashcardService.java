@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.CreateFlashcardDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateFlashcardDto;
 import pawel.michon.timeManagement.core_service.entity.Deck;
 import pawel.michon.timeManagement.core_service.entity.Flashcard;
 import pawel.michon.timeManagement.core_service.entity.User;
@@ -46,6 +47,42 @@ public class FlashcardService {
         User user = userUtility.getUserOrThrow(userId);
         Deck deck = getDeckOrThrow(deckId, user.getId());
         return flashcardRepository.save(new Flashcard(front, back, deck));
+    }
+
+    /**
+     * Replaces the front and back of a flashcard. The answer counters stay as they are.
+     * */
+    @Transactional
+    public Flashcard updateFlashcard(int userId, Long deckId, Long flashcardId, UpdateFlashcardDto flashcardDto) {
+        if (flashcardDto == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Flashcard is missing");
+        }
+        String front = validateSide(flashcardDto.front(), "Front");
+        String back = validateSide(flashcardDto.back(), "Back");
+
+        User user = userUtility.getUserOrThrow(userId);
+        Flashcard flashcard = getFlashcardOrThrow(flashcardId, deckId, user.getId());
+
+        flashcard.setFront(front);
+        flashcard.setBack(back);
+        return flashcardRepository.save(flashcard);
+    }
+
+    /**
+     * Deletes one flashcard from a deck. The deck and its other flashcards stay.
+     * */
+    @Transactional
+    public void deleteFlashcard(int userId, Long deckId, Long flashcardId) {
+        User user = userUtility.getUserOrThrow(userId);
+        Flashcard flashcard = getFlashcardOrThrow(flashcardId, deckId, user.getId());
+        flashcardRepository.delete(flashcard);
+    }
+
+    //The same 404 for a missing flashcard, a flashcard of another deck and someone else's flashcard
+    private Flashcard getFlashcardOrThrow(Long flashcardId, Long deckId, int userId) {
+        return flashcardRepository.findByIdAndDeck_IdAndDeck_User_Id(flashcardId, deckId, userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Flashcard not found or you don't have access to it"));
     }
 
     private Deck getDeckOrThrow(Long deckId, int userId) {
