@@ -12,6 +12,7 @@ import pawel.michon.timeManagement.core_service.dto.PomodoroDto;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,11 +28,20 @@ public class PomodoroEventService {
 
     static final String EVENT_NAME = "pomodoro";
 
+    //Sent to a connection right before it is closed because the user opened a newer one over the limit.
+    //The client must stop reconnecting on this event, otherwise its reconnect would push out another connection.
+    static final String REPLACED_EVENT_NAME = "replaced";
+
+    //Protects the server from a single user (or a buggy client) holding an unlimited number of open connections.
+    //When the limit is reached the oldest connection is closed instead of rejecting the new one, because the oldest
+    //is often a closed tab that has not been noticed yet, and the user should never be locked out.
+    private static final int MAX_CONNECTIONS_PER_USER = 10;
+
     //After this time the connection is closed and the browser reconnects by itself, so forgotten connections do not pile up
     private static final long CONNECTION_TIMEOUT_MS = Duration.ofMinutes(30).toMillis();
 
     //Idle connections are closed by proxies, and a closed tab is only noticed when something is sent to it
-    private static final long HEARTBEAT_INTERVAL_MS = 20_000;
+    private static final long HEARTBEAT_INTERVAL_MS = 10_000;
 
     private static final Logger log = LoggerFactory.getLogger(PomodoroEventService.class);
 
@@ -46,11 +56,16 @@ public class PomodoroEventService {
 
     public SseEmitter subscribe(Integer userId) {
         SseEmitter emitter = new SseEmitter(CONNECTION_TIMEOUT_MS);
+        List<SseEmitter> evicted = new ArrayList<>();
 
         //compute() runs atomically for one key, so it cannot clash with remove() for the same user
         emittersByUser.compute(userId, (id, emitters) -> {
             if (emitters == null) {
                 emitters = new CopyOnWriteArrayList<>();
+            }
+            //The list is in the order the connections were opened, so index 0 is the oldest
+            while (emitters.size() >= MAX_CONNECTIONS_PER_USER) {
+                evicted.add(emitters.remove(0));
             }
             emitters.add(emitter);
             return emitters;
@@ -60,8 +75,29 @@ public class PomodoroEventService {
         emitter.onError(error -> remove(userId, emitter));
         //Ending the response normally lets the browser reconnect instead of getting an error status
         emitter.onTimeout(emitter::complete);
+
+        //Closed only after compute() has finished: complete() triggers onCompletion -> remove(), which must not
+        //run inside compute() for the same key (ConcurrentHashMap does not allow that), and sending is slow I/O
+        for (SseEmitter oldEmitter : evicted) {
+            closeAsReplaced(oldEmitter);
+        }
+        if (!evicted.isEmpty()) {
+            log.info("Closed {} oldest SSE connection(s) of user {}, limit is {}",
+                    evicted.size(), userId, MAX_CONNECTIONS_PER_USER);
+        }
+
         logConnectionStats("SSE connection opened", userId);
         return emitter;
+    }
+
+    private void closeAsReplaced(SseEmitter emitter) {
+        try {
+            //The browser ignores an event without data, so some data has to be sent
+            emitter.send(SseEmitter.event().name(REPLACED_EVENT_NAME).data("replaced"));
+        } catch (IOException | IllegalStateException e) {
+            //The tab is already closed, nothing to tell it
+        }
+        emitter.complete();
     }
 
     //Sends the timer to a single connection, e.g. the current state right after it was opened

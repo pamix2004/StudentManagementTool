@@ -119,6 +119,8 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
   const [soundBlocked, setSoundBlocked] = useState(false);
   // True when the browser gave up on the live updates connection (e.g. logged out, backend down).
   const [liveUpdatesLost, setLiveUpdatesLost] = useState(false);
+  // True when the backend closed this tab's live updates because too many tabs/devices of the user are open.
+  const [liveUpdatesReplaced, setLiveUpdatesReplaced] = useState(false);
 
   // useRef keeps a value between renders without causing a re-render, like a field of a class.
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -248,6 +250,13 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
       setPomodoro(newPomodoro);
     });
 
+    // The backend allows a limited number of connections per user and closes the oldest one when a new one opens.
+    // close() is needed: without it the browser would reconnect and push out another tab, and so on in a loop.
+    source.addEventListener("replaced", function () {
+      source.close();
+      setLiveUpdatesReplaced(true);
+    });
+
     source.addEventListener("open", function () {
       setLiveUpdatesLost(false);
     });
@@ -369,7 +378,13 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
   }
 
   let liveUpdatesNote: ReactNode = null;
-  if (liveUpdatesLost) {
+  if (liveUpdatesReplaced) {
+    liveUpdatesNote = (
+      <p className="mt-3 text-sm text-stone-500">
+        Live updates are paused because the timer is open in too many tabs or devices. Reload the page to resume.
+      </p>
+    );
+  } else if (liveUpdatesLost) {
     liveUpdatesNote = (
       <p className="mt-3 text-sm text-stone-500">
         Changes made on your other devices are not shown here. Reload the page to try again.
