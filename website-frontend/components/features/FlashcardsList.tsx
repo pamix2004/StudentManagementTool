@@ -6,6 +6,7 @@ import { useState } from "react";
 import CreateFlashcardModal from "@/components/features/CreateFlashcardModal";
 import EditFlashcardModal from "@/components/features/EditFlashcardModal";
 import DeleteFlashcardModal from "@/components/features/DeleteFlashcardModal";
+import ModalForLearningFlashcards from "@/components/ui/ModalForLearningFlashcards";
 import type { Flashcard } from "@/lib/types";
 
 export default function FlashcardsList({ deckId, flashcards }: { deckId: number; flashcards: Flashcard[] }) {
@@ -15,6 +16,7 @@ export default function FlashcardsList({ deckId, flashcards }: { deckId: number;
   const [editedFlashcard, setEditedFlashcard] = useState<Flashcard | null>(null);
   // The flashcard shown in the "Delete flashcard" confirmation, or null when it is closed.
   const [deletedFlashcard, setDeletedFlashcard] = useState<Flashcard | null>(null);
+  const [learningOpen, setLearningOpen] = useState(false);
 
   function handleCreated(newFlashcard: Flashcard): void {
     const updated: Flashcard[] = [];
@@ -110,6 +112,8 @@ export default function FlashcardsList({ deckId, flashcards }: { deckId: number;
         onClose={() => setEditedFlashcard(null)}
       />
     );
+  } else if (learningOpen) {
+    modal = <ModalForLearningFlashcards flashcards={flashcardList} onClose={() => setLearningOpen(false)} />;
   } else if (deletedFlashcard !== null) {
     modal = (
       <DeleteFlashcardModal
@@ -134,13 +138,24 @@ export default function FlashcardsList({ deckId, flashcards }: { deckId: number;
     <div>
       <div className="mb-4 flex items-center justify-between gap-2">
         <p className="text-sm text-stone-600">{countLabel}</p>
-        <button
-          type="button"
-          onClick={() => setCreateModalOpen(true)}
-          className="rounded-md bg-accent px-3 py-1.5 text-sm text-white transition-colors duration-200 hover:bg-accent-hover"
-        >
-          New flashcard
-        </button>
+        <div className="flex gap-2">
+          {/* Disabled for an empty deck, because there is nothing to learn yet. */}
+          <button
+            type="button"
+            onClick={() => setLearningOpen(true)}
+            disabled={flashcardList.length === 0}
+            className="rounded-md border border-peach bg-sand px-3 py-1.5 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Learn
+          </button>
+          <button
+            type="button"
+            onClick={() => setCreateModalOpen(true)}
+            className="rounded-md bg-accent px-3 py-1.5 text-sm text-white transition-colors duration-200 hover:bg-accent-hover"
+          >
+            New flashcard
+          </button>
+        </div>
       </div>
       {list}
       {modal}
