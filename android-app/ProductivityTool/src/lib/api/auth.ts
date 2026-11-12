@@ -44,3 +44,36 @@ export async function login(email: string, password: string): Promise<LoginResul
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type RefreshTokenResult =
+  | { ok: true; tokens: LoginDto }
+  | { ok: false; reason: "unauthorized" | "error"; message: string };
+
+// Exchanges the refresh token for a new access token and a new refresh token.
+// The backend revokes the old refresh token, so both new tokens must be saved.
+export async function refreshJwtToken(refreshToken: string): Promise<RefreshTokenResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/core-service/refreshJwtToken`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `refresh_token=${encodeURIComponent(refreshToken)}`,
+    });
+  } catch {
+    return { ok: false, reason: "error", message: "Could not reach the server. Is it running?" };
+  }
+
+  if (response.ok) {
+    const tokens = await readLoginDto(response);
+    if (!tokens) {
+      return { ok: false, reason: "error", message: "The server did not return a new token." };
+    }
+    return { ok: true, tokens };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, reason: "unauthorized", message: "Your session has expired." };
+  }
+
+  return { ok: false, reason: "error", message: "Something went wrong on the server. Please try again later." };
+}
