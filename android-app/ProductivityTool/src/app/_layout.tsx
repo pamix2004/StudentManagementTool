@@ -1,5 +1,6 @@
 import { SplashScreen, Stack } from "expo-router";
 import { useEffect } from "react";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { loadSession, useSession } from "@/lib/session";
 
 // Keep the splash screen visible until the saved tokens have been read.
@@ -20,14 +21,17 @@ export default function RootLayout() {
   }, [isLoading]);
 
   return (
-    <Stack>
-      <Stack.Protected guard={isLoggedIn}>
-        <Stack.Screen name="(app)" options={{ headerShown: false }} />
-      </Stack.Protected>
+    // Gestures like dragging a note only work inside of this view.
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <Stack>
+        <Stack.Protected guard={isLoggedIn}>
+          <Stack.Screen name="(app)" options={{ headerShown: false }} />
+        </Stack.Protected>
 
-      <Stack.Protected guard={!isLoggedIn}>
-        <Stack.Screen name="login" options={{ title: "Log in" }} />
-      </Stack.Protected>
-    </Stack>
+        <Stack.Protected guard={!isLoggedIn}>
+          <Stack.Screen name="login" options={{ title: "Log in" }} />
+        </Stack.Protected>
+      </Stack>
+    </GestureHandlerRootView>
   );
 }

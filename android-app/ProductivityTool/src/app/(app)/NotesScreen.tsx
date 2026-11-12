@@ -1,17 +1,296 @@
-import { Text, View, StyleSheet } from "react-native";
+import { Stack } from "expo-router";
+import { generateKeyBetween } from "fractional-indexing";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import Animated, { useAnimatedRef } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Sortable, { type SortableGridDragEndParams } from "react-native-sortables";
+import NoteForm from "@/components/NoteForm";
+import { createNote, getNotes, updateNoteBody, updateNoteTitle, updateNotePosition } from "@/lib/api/notes";
+import type { Note } from "@/lib/types";
+
+// Fractional index keys must be compared by code point, localeCompare would break the order.
+function byPosition(a: Note, b: Note) {
+  if (a.position < b.position) return -1;
+  if (a.position > b.position) return 1;
+  return 0;
+}
 
 export default function NotesScreen() {
+  const insets = useSafeAreaInsets();
+  // Given to the sortable list, so it can scroll the screen when a note is dragged close to the top or bottom edge.
+  const scrollRef = useAnimatedRef<Animated.ScrollView>();
+
+  // Always kept sorted by position.
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
+
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  // The note opened in the form, null while a new note is being created.
+  const [editedNote, setEditedNote] = useState<Note | null>(null);
+
+  async function loadNotes() {
+    const result = await getNotes();
+    if (result.ok) {
+      setNotes([...result.notes].sort(byPosition));
+      setError(null);
+      setOrderError(null);
+    } else {
+      setError(result.message);
+    }
+  }
+
+  useEffect(() => {
+    loadNotes().then(() => setIsLoading(false));
+  }, []);
+
+  async function handleRefresh() {
+    setIsRefreshing(true);
+    await loadNotes();
+    setIsRefreshing(false);
+  }
+
+  async function handleRetry() {
+    setIsLoading(true);
+    await loadNotes();
+    setIsLoading(false);
+  }
+
+  function openForm(note: Note | null) {
+    setEditedNote(note);
+    setIsFormOpen(true);
+  }
+
+  // Called by the form. Returns an error message, or null when the note was saved.
+  function handleSave(title: string, body: string): Promise<string | null> {
+    if (editedNote) {
+      return saveChanges(editedNote, title, body);
+    }
+    return addNote(title, body);
+  }
+
+  async function addNote(title: string, body: string): Promise<string | null> {
+    // A new note goes to the top of the list, so its key has to sort before the current first note.
+    const position = generateKeyBetween(null, notes[0]?.position ?? null);
+
+    const result = await createNote(title, body, position);
+    if (!result.ok) {
+      return result.message;
+    }
+
+    setNotes((current) => [...current, result.note].sort(byPosition));
+    return null;
+  }
+
+  // The backend has one endpoint for the title and one for the body, only the changed ones are called.
+  async function saveChanges(note: Note, title: string, body: string): Promise<string | null> {
+    if (title !== note.title) {
+      const result = await updateNoteTitle(note.id, title);
+      if (!result.ok) {
+        return result.message;
+      }
+      replaceNoteText(result.note);
+    }
+
+    if (body !== note.body) {
+      const result = await updateNoteBody(note.id, body);
+      if (!result.ok) {
+        return result.message;
+      }
+      replaceNoteText(result.note);
+    }
+
+    return null;
+  }
+
+  // Only title and body are taken from the answer, so a position changed by a drag in the meantime is kept.
+  function replaceNoteText(saved: Note) {
+    setNotes((current) =>
+      current.map((note) => (note.id === saved.id ? { ...note, title: saved.title, body: saved.body } : note)),
+    );
+  }
+
+  // Called when a dragged note is dropped. data is the list of notes in their new order.
+  function handleDragEnd({ fromIndex, toIndex, data }: SortableGridDragEndParams<Note>) {
+    if (fromIndex === toIndex) return;
+
+    // Only the dragged note gets a new key, placed between its new neighbours.
+    const moved = [...data];
+    const dragged = moved[toIndex];
+    const before = moved[toIndex - 1]?.position ?? null;
+    const after = moved[toIndex + 1]?.position ?? null;
+    const newPosition = generateKeyBetween(before, after);
+    moved[toIndex] = { ...dragged, position: newPosition };
+
+    // Show the new order right away and save it in the background.
+    setNotes(moved);
+    setOrderError(null);
+    saveNotePosition(dragged.id, dragged.position, newPosition);
+  }
+
+  async function saveNotePosition(noteId: number, oldPosition: string, newPosition: string) {
+    const result = await updateNotePosition(noteId, newPosition);
+    if (result.ok) return;
+
+    setOrderError(result.message);
+    // Move the note back, unless it has been dragged again while this request was running.
+    setNotes((current) =>
+      current
+        .map((note) => (note.id === noteId && note.position === newPosition ? { ...note, position: oldPosition } : note))
+        .sort(byPosition),
+    );
+  }
+
   return (
-    <View style={styles.container}>
-      <Text>Notes screen</Text>  
+    <View style={styles.screen}>
+      <Stack.Screen options={{ title: "Notes" }} />
+
+      {isLoading ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color="#C2652A" />
+        </View>
+      ) : error ? (
+        <View style={styles.centered}>
+          <Text style={styles.heading}>Could not load notes</Text>
+          <Text style={styles.message}>{error}</Text>
+          <Pressable style={styles.button} onPress={handleRetry}>
+            <Text style={styles.buttonText}>Try again</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Animated.ScrollView
+          ref={scrollRef}
+          contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 16 }]}
+          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} colors={["#C2652A"]} />}
+        >
+          <Pressable style={styles.button} onPress={() => openForm(null)}>
+            <Text style={styles.buttonText}>New note</Text>
+          </Pressable>
+
+          {orderError && <Text style={styles.error}>{orderError} The note was moved back to its previous place.</Text>}
+
+          {notes.length === 0 && <Text style={styles.message}>You have no notes yet.</Text>}
+
+          {/* Holding a note for a moment picks it up for dragging, a short tap opens it. */}
+          <Sortable.Grid
+            columns={1}
+            rowGap={12}
+            data={notes}
+            keyExtractor={(note) => String(note.id)}
+            scrollableRef={scrollRef}
+            onDragEnd={handleDragEnd}
+            renderItem={({ item }) => (
+              <Sortable.Touchable style={styles.card} onTap={() => openForm(item)}>
+                <Text style={styles.cardTitle} numberOfLines={2}>
+                  {item.title}
+                </Text>
+
+                {item.body !== "" && (
+                  <Text style={styles.cardBody} numberOfLines={4}>
+                    {item.body}
+                  </Text>
+                )}
+
+                {item.tags.length > 0 && (
+                  <View style={styles.tags}>
+                    {item.tags.map((tag) => (
+                      <Text key={tag.id} style={styles.tag}>
+                        {tag.name}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+              </Sortable.Touchable>
+            )}
+          />
+        </Animated.ScrollView>
+      )}
+
+      {/* Mounted only while open, so the form always starts with the values of the note it was opened for. */}
+      {isFormOpen && <NoteForm note={editedNote} onSave={handleSave} onClose={() => setIsFormOpen(false)} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
+    flex: 1,
+    backgroundColor: "#FBF7F2",
+  },
+  centered: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    padding: 24,
+    gap: 12,
+  },
+  heading: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#3D2E22",
+  },
+  message: {
+    fontSize: 16,
+    color: "#7A6A5C",
+    textAlign: "center",
+  },
+  list: {
+    padding: 16,
+    gap: 12,
+  },
+  error: {
+    borderWidth: 1,
+    borderColor: "#E9B8B3",
+    borderRadius: 8,
+    backgroundColor: "#FBEAE8",
+    padding: 10,
+    color: "#B3261E",
+  },
+  button: {
+    alignItems: "center",
+    borderRadius: 8,
+    backgroundColor: "#C2652A",
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+  },
+  buttonText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#FFFFFF",
+  },
+  card: {
+    borderWidth: 1,
+    borderColor: "#E8D5C4",
+    borderRadius: 8,
+    backgroundColor: "#FFFFFF",
+    padding: 12,
+    gap: 6,
+  },
+  cardTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: "#3D2E22",
+  },
+  cardBody: {
+    fontSize: 15,
+    color: "#3D2E22",
+  },
+  tags: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 2,
+  },
+  tag: {
+    borderRadius: 12,
+    backgroundColor: "#F3E4D6",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    fontSize: 13,
+    color: "#7A4A26",
+    overflow: "hidden",
   },
 });
