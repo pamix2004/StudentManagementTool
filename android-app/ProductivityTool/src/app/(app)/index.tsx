@@ -1,5 +1,6 @@
 import { Link } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { clearSession } from "@/lib/session";
 
 export default function Index() {
   return (
@@ -11,7 +12,12 @@ export default function Index() {
       <Link href="/CalendarScreen" style={styles.link}>Calendar</Link>
       <Link href="/FlashcardScreen" style={styles.link}>Flashcards</Link>
       <Link href="/PomodoroScreen" style={styles.link}>Pomodoro</Link>
-      <Link href="/TestScreen" style={styles.link}>Test</Link>
+      <Link href="/test" style={styles.link}>Test</Link>
+      <Link href="/TestForAuthenticatedUser" style={styles.link}>Test for authenticated user</Link>
+
+      <Pressable onPress={clearSession}>
+        <Text style={styles.link}>Log out</Text>
+      </Pressable>
     </View>
   );
 }
