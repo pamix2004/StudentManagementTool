@@ -26,6 +26,15 @@ const FullCalendar = dynamic<CalendarOptions>(() => import("@fullcalendar/react"
   loading: () => <p className="text-stone-500">Loading calendar...</p>,
 });
 
+// The week starts on Sunday. FullCalendar gets the same value, so the week buttons
+// and the calendar agree on where a week begins.
+const FIRST_DAY_OF_WEEK = 0;
+
+// A view that shows 3 days next to each other. "Day" and "Week" are built into FullCalendar.
+const calendarViews = {
+  timeGridThreeDay: { type: "timeGrid", duration: { days: 3 } },
+};
+
 // The values of a clicked event that the edit modal needs.
 type ClickedEvent = {
   id: string;
@@ -46,8 +55,9 @@ export default function Calendar() {
   const [selection, setSelection] = useState<DateSelectInfo | null>(null);
   // The event the user clicked on. While it is set, the edit modal is open.
   const [clickedEvent, setClickedEvent] = useState<ClickedEvent | null>(null);
-  // Which week is shown, relative to the current one: -1 = last week, 0 = this week, 1 = next week.
-  // null when the prev / next arrows moved further away, then no week button is highlighted.
+  // Which week the shown days belong to, relative to the current one: -1 = last week, 0 = this week,
+  // 1 = next week. null when they are further away or spread over two weeks, then no week button
+  // is highlighted.
   const [weekOffset, setWeekOffset] = useState<number | null>(0);
   // FullCalendar's API object, used by the week buttons to move the calendar to another date.
   // It is taken from datesSet, because next/dynamic does not pass a ref through to FullCalendar.
@@ -57,14 +67,20 @@ export default function Calendar() {
     if (calendarApi.current === null) {
       return;
     }
-    // Shows the week that contains this date. This triggers datesSet, which loads the events
-    // and updates weekOffset.
+    // Moves the calendar to this date: the week view shows the week that contains it, the day and
+    // 3-day views start on it. This triggers datesSet, which loads the events and updates weekOffset.
     calendarApi.current.gotoDate(dateInWeek(offset));
   }
 
-  // Custom toolbar buttons, placed in headerToolbar below by their names.
-  // The button of the week that is currently shown is drawn as the primary (highlighted) one.
-  const weekButtons = {
+  // Toolbar buttons, placed in headerToolbar below by their names.
+  const toolbarButtons = {
+    // Buttons named after a view switch the calendar to that view. FullCalendar highlights the
+    // one that is currently shown, only their labels are set here.
+    timeGridDay: { text: "Day" },
+    timeGridThreeDay: { text: "3 days" },
+    timeGridWeek: { text: "Week" },
+    // Custom buttons. The button of the week that is currently shown is drawn as the primary
+    // (highlighted) one.
     lastWeek: {
       text: "Last week",
       isPrimary: weekOffset === -1,
@@ -354,8 +370,14 @@ export default function Calendar() {
         initialView="timeGridWeek"
         // Buttons separated by commas are shown joined together as one group.
         // A space starts a new group, so the arrows and the title are separate.
-        headerToolbar={{ start: "prev,next title", end: "lastWeek,thisWeek,nextWeek" }}
-        buttons={weekButtons}
+        headerToolbar={{
+          start: "prev,next title",
+          center: "timeGridDay,timeGridThreeDay,timeGridWeek",
+          end: "lastWeek,thisWeek,nextWeek",
+        }}
+        buttons={toolbarButtons}
+        views={calendarViews}
+        firstDay={FIRST_DAY_OF_WEEK}
         events={events}
         datesSet={handleDatesSet}
         eventContent={renderEventContent}
@@ -387,12 +409,23 @@ function dateInWeek(offset: number): Date {
   return date;
 }
 
-// Returns -1, 0 or 1 when the shown range is last, this or next week, otherwise null.
-// Checks which of those dates falls inside the range, so it works whichever day the week starts on.
+// Midnight of the first day of the week that contains the given date.
+function startOfWeek(date: Date): Date {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  // How many days have passed since the week started, e.g. 2 on a Tuesday when weeks start on Sunday.
+  const daysSinceWeekStart = (start.getDay() - FIRST_DAY_OF_WEEK + 7) % 7;
+  start.setDate(start.getDate() - daysSinceWeekStart);
+  return start;
+}
+
+// Returns -1, 0 or 1 when all the shown days are inside last, this or next week, otherwise null.
+// The week view shows exactly one week, the day and 3-day views show a part of one.
 function findWeekOffset(rangeStart: Date, rangeEnd: Date): number | null {
   for (let offset = -1; offset <= 1; offset++) {
-    const date = dateInWeek(offset);
-    if (date >= rangeStart && date < rangeEnd) {
+    const weekStart = startOfWeek(dateInWeek(offset));
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekEnd.getDate() + 7);
+    if (rangeStart >= weekStart && rangeEnd <= weekEnd) {
       return offset;
     }
   }

@@ -1,0 +1,40 @@
+/* Fills the whole web view (or, on the web, the view the calendar is placed in). */
+.calendar-root {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Holding a finger on the calendar picks up an event or starts a selection, it should not select text. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* An event block: time, title and the names of its tags. */
+.calendar-event {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* The time and the tags stay on one line and are cut off with "...". */
+.calendar-event-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+/* The columns of a week are narrow on a phone, so the title may use several lines.
+   Whatever does not fit into the block is hidden. */
+.calendar-event-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.calendar-event-tags {
+  opacity: 0.9;
+}
