@@ -46,6 +46,8 @@ public class CustomSecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/test"),
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/login"),
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/register"),
+            // Public because the activation link can be opened without being logged in, core-service checks the token in the query
+            PathPatternRequestMatcher.withDefaults().matcher("/core-service/activateAccount"),
             // Public because the access token is usually already expired here, the refresh token in the body is checked by core-service
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/refreshJwtToken")
     );

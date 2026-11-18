@@ -16,7 +16,11 @@ public class MqConsumer {
     @RabbitListener(queues = "q.email")
     public void rabbitListener(EmailMqMessageDto message){
         System.out.println("Event received:"+message);
-    //        emailService.sendEmail("papito04kr@gmail.com","Testowy tytul","Fajna zawartosc maila");
+        switch(message.email().type()){
+            case "ACCOUNT_ACTIVATION":
+                emailService.sendEmail(message.email().destination_mail(),"Account activation",message.email().body());
+                break;
+        }
     }
 
 }

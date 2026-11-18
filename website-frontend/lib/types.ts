@@ -37,6 +37,14 @@ export type LoginDto = {
   access_token: string;
 };
 
+// Returned by POST /core-service/activateAccount.
+// ACTIVATED: activated by this request, ALREADY_ACTIVATED: the account was active before.
+export type AccountActivationStatus = "ACTIVATED" | "ALREADY_ACTIVATED";
+
+export type ActivateAccountDto = {
+  status: AccountActivationStatus;
+};
+
 // startTime / endTime are local date-times without a timezone, e.g. "2026-11-02T10:00:00".
 export type CalendarEvent = {
   id: number;

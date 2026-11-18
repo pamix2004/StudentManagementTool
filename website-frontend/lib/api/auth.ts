@@ -1,6 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
-import { fetchApi } from "@/lib/apiClient";
-import type { LoginDto } from "@/lib/types";
+import { fetchApi, readErrorMessage } from "@/lib/apiClient";
+import type { AccountActivationStatus, LoginDto } from "@/lib/types";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
@@ -142,6 +142,45 @@ export async function sendActivationMail(): Promise<SendActivationMailResult> {
       return { ok: false, message: "Could not send the activation email." };
     }
     return { ok: false, message: body };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+export type ActivateAccountResult =
+  | { ok: true; status: AccountActivationStatus }
+  | { ok: false; message: string };
+
+// Sends the token from the activation link to the backend.
+// Public endpoint, so plain fetch is used: the user does not have to be logged in.
+export async function activateAccount(token: string): Promise<ActivateAccountResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/core-service/activateAccount`, {
+      method: "POST",
+      cache: "no-store",
+      body: new URLSearchParams({ token: token }),
+    });
+  } catch {
+    return { ok: false, message: "Could not reach the server. Is it running?" };
+  }
+
+  if (response.ok) {
+    try {
+      const data = await response.json();
+      if (data.status === "ACTIVATED" || data.status === "ALREADY_ACTIVATED") {
+        return { ok: true, status: data.status };
+      }
+    } catch {
+      // Body was empty or not JSON, handled below.
+    }
+    return { ok: false, message: "The server returned an unexpected response." };
+  }
+
+  // 400 = invalid or expired link, the backend message says which one.
+  if (response.status >= 400 && response.status < 500) {
+    const message = await readErrorMessage(response, "This activation link is invalid.");
+    return { ok: false, message: message };
   }
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };

@@ -11,6 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.web.bind.annotation.*;
 
+import pawel.michon.timeManagement.core_service.dto.AccountActivationStatus;
+import pawel.michon.timeManagement.core_service.dto.ActivateAccountDto;
 import pawel.michon.timeManagement.core_service.dto.LoginDto;
 import pawel.michon.timeManagement.core_service.entity.User;
 import pawel.michon.timeManagement.core_service.exception.InvalidPasswordException;
@@ -102,6 +104,16 @@ public class AuthenticationController {
     public ResponseEntity<String> sendActivationMail(@RequestHeader("x-user-id") Integer userId){
         authenticationService.sendActivationMail(userId);
         return new ResponseEntity<>(HttpStatus.OK);
+    }
+
+    /**
+     * Activates the account from the activation link token. Public endpoint, the user does not have to be logged in.
+     * 200 {"status": "ACTIVATED"} or {"status": "ALREADY_ACTIVATED"}, 400 when the link is invalid or expired
+     * */
+    @PostMapping(value = "/core-service/activateAccount", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ActivateAccountDto> activateAccount(@RequestParam("token") String token){
+        AccountActivationStatus status = authenticationService.activateAccount(token);
+        return new ResponseEntity<>(new ActivateAccountDto(status), HttpStatus.OK);
     }
 
 }

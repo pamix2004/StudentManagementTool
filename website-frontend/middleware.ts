@@ -7,7 +7,8 @@ import { accessTokenMaxAge, authCookieOptions, REFRESH_TOKEN_MAX_AGE } from '@/l
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const excludedPaths = ['/', '/contact', '/test','/login','/register','/logout'];
+  // The activation link from the email must also work for users who are not logged in.
+  const excludedPaths = ['/', '/contact', '/test','/login','/register','/logout','/core-service/activateAccount'];
 
   if (excludedPaths.includes(pathname)) {
     return NextResponse.next();

@@ -1,13 +1,18 @@
 package pawel.michon.timeManagement.core_service.service;
 
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtException;
 import org.apache.catalina.util.StandardSessionIdGenerator;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import pawel.michon.timeManagement.core_service.dto.AccountActivationStatus;
 import pawel.michon.timeManagement.core_service.dto.EmailDto;
 import pawel.michon.timeManagement.core_service.dto.EmailMqMessage;
 import pawel.michon.timeManagement.core_service.dto.LoginDto;
@@ -35,6 +40,12 @@ public class AuthenticationService {
     private static final int ACCESS_TOKEN_VALIDITY_MINUTES = 15;
     private static final int REFRESH_TOKEN_GRACE_PERIOD_SECONDS = 30;
     private static final String ACCOUNT_ACTIVATION_MAIL_TYPE = "ACCOUNT_ACTIVATION";
+    private static final int ACTIVATION_TOKEN_VALIDITY_MINUTES = 15;
+    private static final String INVALID_ACTIVATION_LINK_MESSAGE = "This activation link is invalid.";
+
+    //base url of the web app that the activation link points to, e.g. http://localhost:3000
+    @Value("${app.activationLinkBaseUrl}")
+    private String activationLinkBaseUrl;
 
     @Transactional
     public LoginDto login(String email, String unhashedPassword){
@@ -98,12 +109,58 @@ public class AuthenticationService {
         User user = userRepository.findById(userId).orElseThrow(() -> new ResponseStatusException(
                 HttpStatus.NOT_FOUND, "User not found"));
 
-        //TODO: replace with the real activation link (jwt)
-        String body = "jwt_link";
+        //the link opens the activation page of the web app, which sends the token to POST /core-service/activateAccount
+        String activationToken = jwtService.generateActivationToken(user, ACTIVATION_TOKEN_VALIDITY_MINUTES);
+        String body = activationLinkBaseUrl + "/core-service/activateAccount?token=" + activationToken;
 
         EmailDto emailDto = new EmailDto(ACCOUNT_ACTIVATION_MAIL_TYPE, user.getEmail(), body);
         EmailMqMessage message = new EmailMqMessage(UUID.randomUUID().toString(), emailDto);
         rabbitTemplate.convertAndSend(MQConfig.EMAIL_QUEUE, message);
+    }
+
+    /**
+     * Activates the account of the user from the activation token (sub = user id, command = activate).
+     * Clicking a link of an account that is already active is not an error, ALREADY_ACTIVATED is returned instead,
+     * even when that link has expired in the meantime.
+     * */
+    @Transactional
+    public AccountActivationStatus activateAccount(String token){
+        Claims claims;
+        boolean expired;
+        try {
+            claims = jwtService.parseToken(token);
+            expired = false;
+        } catch (ExpiredJwtException e) {
+            //jjwt checks the signature before the expiry, so the claims of an expired token can still be trusted
+            claims = e.getClaims();
+            expired = true;
+        } catch (JwtException | IllegalArgumentException e) {
+            //wrong signature, malformed or empty token
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, INVALID_ACTIVATION_LINK_MESSAGE);
+        }
+
+        //null when the token is not an activation token, e.g. somebody pasted an access token
+        Integer userId = jwtService.getActivationUserId(claims);
+        if(userId == null){
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, INVALID_ACTIVATION_LINK_MESSAGE);
+        }
+
+        //the user could have been deleted after the link was sent
+        User user = userRepository.findById(userId).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, INVALID_ACTIVATION_LINK_MESSAGE));
+
+        if(user.getVerified()){
+            return AccountActivationStatus.ALREADY_ACTIVATED;
+        }
+
+        if(expired){
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "This activation link has expired. Log in and request a new activation email.");
+        }
+
+        user.setVerified(true);
+        //no save() needed, user is a managed entity so the change is written when the transaction commits
+        return AccountActivationStatus.ACTIVATED;
     }
 
     private Token createRefreshToken(User user){
