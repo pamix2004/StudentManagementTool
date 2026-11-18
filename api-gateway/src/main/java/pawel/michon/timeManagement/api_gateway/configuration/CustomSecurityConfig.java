@@ -63,6 +63,8 @@ public class CustomSecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // 2. Allow anyone to access public routes (including /logout)
                         .requestMatchers(PUBLIC_URLS).permitAll()
+                        // Needs a valid JWT, but the account does not have to be activated yet
+                        .requestMatchers("/core-service/sendActivationMail").authenticated()
                         .anyRequest().hasAuthority(ACCOUNT_ACTIVE)
 
                 )

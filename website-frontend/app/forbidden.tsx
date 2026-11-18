@@ -1,5 +1,6 @@
 import Link from "next/link";
 import AccountActivationCheck from "@/components/features/AccountActivationCheck";
+import SendActivationMailButton from "@/components/features/SendActivationMailButton";
 
 export default function Forbidden() {
   return (
@@ -12,6 +13,7 @@ export default function Forbidden() {
           Please activate your account by clicking the link we sent to your
           email address, then log in again.
         </p>
+        <SendActivationMailButton />
         <Link
           href="/"
           className="mt-8 inline-block rounded-md bg-accent px-4 py-2 text-sm font-medium text-white transition-colors duration-200 hover:bg-accent-hover"

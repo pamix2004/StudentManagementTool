@@ -98,4 +98,10 @@ public class AuthenticationController {
         return new ResponseEntity<>(loginDto, HttpStatus.OK);
     }
 
+    @PostMapping("/core-service/sendActivationMail")
+    public ResponseEntity<String> sendActivationMail(@RequestHeader("x-user-id") Integer userId){
+        authenticationService.sendActivationMail(userId);
+        return new ResponseEntity<>(HttpStatus.OK);
+    }
+
 }
