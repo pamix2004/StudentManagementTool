@@ -1,11 +1,16 @@
 import * as SecureStore from "expo-secure-store";
 import { useSyncExternalStore } from "react";
-import { removeEndNotificationAsync, scheduleEndNotificationAsync } from "@/lib/pomodoroNotifications";
+import { getPomodoro } from "@/lib/api/pomodoro";
+import {
+  isEndNotificationScheduledAsync,
+  removeEndNotificationAsync,
+  scheduleEndNotificationAsync,
+} from "@/lib/pomodoroNotifications";
 import {
   acknowledgeTimer,
   getPhase,
-  getRemainingMs,
   isPomodoroTimer,
+  isSameTimer,
   pauseTimer,
   resumeTimer,
   startTimer,
@@ -16,16 +21,18 @@ import {
 export type PomodoroState = {
   // True until the saved timer has been read.
   isLoading: boolean;
-  // True while an action is scheduling or cancelling a notification.
+  // True while the timer is read from the server or an action is scheduling or cancelling a notification.
   isBusy: boolean;
   timer: PomodoroTimer | null;
   // The scheduled end notification, so it can be cancelled.
   notificationId: string | null;
+  // Set when the last read from the server failed, the timer saved on the phone is shown instead.
+  syncError: string | null;
 };
 
 const STORAGE_KEY = "pomodoro_timer";
 
-let state: PomodoroState = { isLoading: true, isBusy: false, timer: null, notificationId: null };
+let state: PomodoroState = { isLoading: true, isBusy: false, timer: null, notificationId: null, syncError: null };
 const listeners = new Set<() => void>();
 
 function setState(next: PomodoroState) {
@@ -81,7 +88,7 @@ export async function loadPomodoro() {
   } catch {
     // Unreadable data is treated as no timer.
   }
-  setState({ isLoading: false, isBusy: false, timer, notificationId });
+  setState({ isLoading: false, isBusy: false, timer, notificationId, syncError: null });
 }
 
 // Runs one action at a time, so a fast double tap cannot leave a notification scheduled for a paused timer.
@@ -96,13 +103,51 @@ async function runAction(createTimer: (current: PomodoroTimer | null) => Pomodor
   }
   setState({ ...state, isBusy: true, timer });
 
-  await removeEndNotificationAsync(previousId);
-  let notificationId: string | null = null;
-  if (timer !== null && getPhase(timer, Date.now()) === "RUNNING") {
-    notificationId = await scheduleEndNotificationAsync(timer.kind, getRemainingMs(timer, Date.now()));
-  }
+  const notificationId = await replaceEndNotificationAsync(previousId, timer);
 
   setState({ ...state, isBusy: false, timer, notificationId });
+  await save(timer, notificationId);
+}
+
+// Cancels the previous end notification and schedules a new one when the timer is running.
+// Returns the id of the new notification, or null when none was scheduled.
+async function replaceEndNotificationAsync(previousId: string | null, timer: PomodoroTimer | null) {
+  await removeEndNotificationAsync(previousId);
+  if (timer === null || timer.endAt === null || getPhase(timer, Date.now()) !== "RUNNING") {
+    return null;
+  }
+  return scheduleEndNotificationAsync(timer.kind, timer.endAt);
+}
+
+/**
+ * Called when the Pomodoro page opens. The timer saved on the server replaces the one on the phone,
+ * so a session started or paused on another device gets its alarm here too.
+ * The end notification is kept when the server has the same session, otherwise it is cancelled,
+ * and a new one is scheduled only while the session is running (not while paused or finished).
+ * When the server cannot be reached the timer on the phone is kept as it is.
+ */
+export async function syncPomodoroWithServer() {
+  if (state.isLoading || state.isBusy) {
+    return;
+  }
+  setState({ ...state, isBusy: true });
+
+  const result = await getPomodoro();
+  if (!result.ok) {
+    setState({ ...state, isBusy: false, syncError: result.message });
+    return;
+  }
+
+  const timer = result.timer;
+  const previousId = state.notificationId;
+  const isRunning = timer !== null && getPhase(timer, Date.now()) === "RUNNING";
+
+  // A running session also needs its notification to still be scheduled, it could have been cleared by the system.
+  const isUnchanged =
+    isSameTimer(state.timer, timer) && (!isRunning || (await isEndNotificationScheduledAsync(previousId)));
+  const notificationId = isUnchanged ? previousId : await replaceEndNotificationAsync(previousId, timer);
+
+  setState({ ...state, isBusy: false, timer, notificationId, syncError: null });
   await save(timer, notificationId);
 }
 

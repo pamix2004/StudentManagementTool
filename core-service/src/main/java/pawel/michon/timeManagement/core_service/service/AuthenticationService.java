@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.AccountActivationStatus;
 import pawel.michon.timeManagement.core_service.dto.EmailDto;
-import pawel.michon.timeManagement.core_service.dto.EmailMqMessage;
+import pawel.michon.timeManagement.core_service.dto.MqMessage;
 import pawel.michon.timeManagement.core_service.dto.LoginDto;
 import pawel.michon.timeManagement.core_service.entity.Token;
 import pawel.michon.timeManagement.core_service.entity.User;
@@ -24,7 +24,6 @@ import pawel.michon.timeManagement.core_service.repository.UserRepository;
 import pawel.michon.timeManagement.core_service.util.JwtService;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
 
 @Service
 public class AuthenticationService {
@@ -103,7 +102,7 @@ public class AuthenticationService {
     }
 
     /**
-     * Publishes an ACCOUNT_ACTIVATION email message to the email queue, the email address is read from the database by user id
+     * Publishes an ACCOUNT_ACTIVATION email message to the helper-service queue, the email address is read from the database by user id
      * */
     public void sendActivationMail(Integer userId){
         User user = userRepository.findById(userId).orElseThrow(() -> new ResponseStatusException(
@@ -114,8 +113,7 @@ public class AuthenticationService {
         String body = activationLinkBaseUrl + "/core-service/activateAccount?token=" + activationToken;
 
         EmailDto emailDto = new EmailDto(ACCOUNT_ACTIVATION_MAIL_TYPE, user.getEmail(), body);
-        EmailMqMessage message = new EmailMqMessage(UUID.randomUUID().toString(), emailDto);
-        rabbitTemplate.convertAndSend(MQConfig.EMAIL_QUEUE, message);
+        rabbitTemplate.convertAndSend(MQConfig.HELPER_QUEUE, MqMessage.email(emailDto));
     }
 
     /**

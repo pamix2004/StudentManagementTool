@@ -58,8 +58,12 @@ export async function areNotificationsAllowedAsync(): Promise<boolean> {
   }
 }
 
+// A trigger time in the past is dropped without firing, so the end time is kept at least this far ahead.
+const MIN_DELAY_MS = 1000;
+
+// Schedules the notification for endAt (epoch ms).
 // Returns the id of the scheduled notification, or null when it could not be scheduled.
-export async function scheduleEndNotificationAsync(kind: PomodoroKind, remainingMs: number): Promise<string | null> {
+export async function scheduleEndNotificationAsync(kind: PomodoroKind, endAt: number): Promise<string | null> {
   const content =
     kind === "FOCUS"
       ? { title: "Focus session finished", body: "Time for a break." }
@@ -70,9 +74,12 @@ export async function scheduleEndNotificationAsync(kind: PomodoroKind, remaining
   try {
     return await Notifications.scheduleNotificationAsync({
       content: { ...content, sound: true, data: { kind } },
+      // "alarmClock" is delivered on time even in battery saving mode. It needs the exact alarm permission,
+      // without it Android delivers the notification at an approximate time.
       trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-        seconds: Math.max(1, Math.ceil(remainingMs / 1000)),
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: Math.max(endAt, Date.now() + MIN_DELAY_MS),
+        delivery: "alarmClock",
         channelId: POMODORO_CHANNEL_ID,
       },
     });
@@ -93,5 +100,18 @@ export async function removeEndNotificationAsync(id: string | null) {
     ]);
   } catch {
     // Already gone.
+  }
+}
+
+// True when the notification has not fired yet and was not cancelled.
+export async function isEndNotificationScheduledAsync(id: string | null): Promise<boolean> {
+  if (id === null) {
+    return false;
+  }
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    return scheduled.some((request) => request.identifier === id);
+  } catch {
+    return false;
   }
 }

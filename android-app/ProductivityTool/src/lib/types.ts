@@ -62,3 +62,13 @@ export type KanbanCard = {
   // Sorted by name by the backend.
   tags: Tag[];
 };
+
+// Mirrors PomodoroDto from the backend. Every user has at most one timer.
+export type PomodoroDto = {
+  kind: "FOCUS" | "BREAK";
+  status: "RUNNING" | "PAUSED" | "ACKNOWLEDGED";
+  // Set only while RUNNING (and kept after an acknowledge). An Instant with a time zone, e.g. "2026-11-05T14:07:00Z".
+  expires_at: string | null;
+  // Set only while PAUSED: how much time was left when the session was paused.
+  remaining_ms: number | null;
+};

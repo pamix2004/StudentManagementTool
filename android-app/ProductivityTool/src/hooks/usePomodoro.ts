@@ -7,21 +7,23 @@ import {
   pausePomodoro,
   resumePomodoro,
   startPomodoro,
+  syncPomodoroWithServer,
   usePomodoroState,
 } from "@/lib/pomodoroStore";
 import { getPhase, getRemainingMs } from "@/lib/pomodoroTimer";
 
 // The countdown is computed from the stored end time, the interval only refreshes the display.
 export function usePomodoro() {
-  const { isLoading, isBusy, timer } = usePomodoroState();
+  const { isLoading, isBusy, timer, syncError } = usePomodoroState();
   const [now, setNow] = useState(Date.now);
   const [notificationsAllowed, setNotificationsAllowed] = useState(true);
 
   const phase = getPhase(timer, now);
   const remainingMs = getRemainingMs(timer, now);
 
+  // Every time the page opens: the saved timer is shown first, then replaced by the timer from the server.
   useEffect(() => {
-    loadPomodoro();
+    loadPomodoro().then(syncPomodoroWithServer);
   }, []);
 
   useEffect(() => {
@@ -60,6 +62,7 @@ export function usePomodoro() {
     phase,
     remainingMs,
     notificationsAllowed,
+    syncError,
     start: (...args: Parameters<typeof startPomodoro>) => withFreshTime(() => startPomodoro(...args)),
     pause: () => withFreshTime(pausePomodoro),
     resume: () => withFreshTime(resumePomodoro),

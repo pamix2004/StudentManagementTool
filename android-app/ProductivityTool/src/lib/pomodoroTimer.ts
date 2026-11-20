@@ -63,6 +63,19 @@ export function acknowledgeTimer(timer: PomodoroTimer): PomodoroTimer {
   return { ...timer, status: "ACKNOWLEDGED", endAt: null, remainingMs: null };
 }
 
+// True when both describe the same session state, e.g. the timer from the server that this phone already has.
+export function isSameTimer(first: PomodoroTimer | null, second: PomodoroTimer | null): boolean {
+  if (first === null || second === null) {
+    return first === second;
+  }
+  return (
+    first.kind === second.kind &&
+    first.status === second.status &&
+    first.endAt === second.endAt &&
+    first.remainingMs === second.remainingMs
+  );
+}
+
 export function nextKind(kind: PomodoroKind): PomodoroKind {
   return kind === "FOCUS" ? "BREAK" : "FOCUS";
 }

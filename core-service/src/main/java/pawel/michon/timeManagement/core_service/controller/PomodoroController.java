@@ -11,9 +11,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import pawel.michon.timeManagement.core_service.dto.PomodoroDto;
+import pawel.michon.timeManagement.core_service.dto.PomodoroEventType;
 import pawel.michon.timeManagement.core_service.dto.StartPomodoroDto;
 import pawel.michon.timeManagement.core_service.entity.PomodoroTimer;
 import pawel.michon.timeManagement.core_service.mapper.PomodoroMapper;
+import pawel.michon.timeManagement.core_service.mqRabbit.PomodoroMqPublisher;
 import pawel.michon.timeManagement.core_service.service.PomodoroEventService;
 import pawel.michon.timeManagement.core_service.service.PomodoroService;
 
@@ -29,11 +31,14 @@ public class PomodoroController {
 
     private final PomodoroMapper pomodoroMapper;
 
+    private final PomodoroMqPublisher pomodoroMqPublisher;
+
     public PomodoroController(PomodoroService pomodoroService, PomodoroEventService pomodoroEventService,
-                              PomodoroMapper pomodoroMapper) {
+                              PomodoroMapper pomodoroMapper, PomodoroMqPublisher pomodoroMqPublisher) {
         this.pomodoroService = pomodoroService;
         this.pomodoroEventService = pomodoroEventService;
         this.pomodoroMapper = pomodoroMapper;
+        this.pomodoroMqPublisher = pomodoroMqPublisher;
     }
 
     //Called when the Pomodoro page opens. 204 when the user has never started a timer
@@ -67,35 +72,36 @@ public class PomodoroController {
     public ResponseEntity<PomodoroDto> startPomodoro(@RequestHeader("x-user-id") Integer userId,
                                                      @RequestBody StartPomodoroDto startDto) {
         PomodoroTimer timer = pomodoroService.startSession(userId, startDto);
-        return respondAndNotify(userId, timer);
+        return respondAndNotify(userId, timer, PomodoroEventType.STARTED);
     }
 
     //Called when the user pauses the running session. Returns the timer with the time that was left
     @PostMapping(value = "/pause", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PomodoroDto> pausePomodoro(@RequestHeader("x-user-id") Integer userId) {
         PomodoroTimer timer = pomodoroService.pauseSession(userId);
-        return respondAndNotify(userId, timer);
+        return respondAndNotify(userId, timer, PomodoroEventType.PAUSED);
     }
 
     //Called when the user resumes a paused session. Returns the timer with its new end time
     @PostMapping(value = "/resume", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PomodoroDto> resumePomodoro(@RequestHeader("x-user-id") Integer userId) {
         PomodoroTimer timer = pomodoroService.resumeSession(userId);
-        return respondAndNotify(userId, timer);
+        return respondAndNotify(userId, timer, PomodoroEventType.RESUMED);
     }
 
     //Called when the user stops the alarm of a finished session. The other devices stop their alarm too
     @PostMapping(value = "/acknowledge", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PomodoroDto> acknowledgePomodoro(@RequestHeader("x-user-id") Integer userId) {
         PomodoroTimer timer = pomodoroService.acknowledgeSession(userId);
-        return respondAndNotify(userId, timer);
+        return respondAndNotify(userId, timer, PomodoroEventType.STOPPED);
     }
 
     //Runs after the service method returned, i.e. after its transaction was committed,
     //so other devices never get a state that could still be rolled back
-    private ResponseEntity<PomodoroDto> respondAndNotify(Integer userId, PomodoroTimer timer) {
+    private ResponseEntity<PomodoroDto> respondAndNotify(Integer userId, PomodoroTimer timer, PomodoroEventType eventType) {
         PomodoroDto dto = pomodoroMapper.toDto(timer);
         pomodoroEventService.sendToUser(userId, dto);
+        pomodoroMqPublisher.publish(userId, eventType);
         return new ResponseEntity<>(dto, HttpStatus.OK);
     }
 }

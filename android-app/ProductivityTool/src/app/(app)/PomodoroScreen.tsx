@@ -19,8 +19,19 @@ const BREAK_COLOR = "#6E8B5E";
 
 export default function PomodoroScreen() {
   const insets = useSafeAreaInsets();
-  const { isLoading, isBusy, timer, phase, remainingMs, notificationsAllowed, start, pause, resume, acknowledge } =
-    usePomodoro();
+  const {
+    isLoading,
+    isBusy,
+    timer,
+    phase,
+    remainingMs,
+    notificationsAllowed,
+    syncError,
+    start,
+    pause,
+    resume,
+    acknowledge,
+  } = usePomodoro();
 
   // The kind chosen on the setup view. While a timer exists, the timer's own kind is shown.
   const [selectedKind, setSelectedKind] = useState<PomodoroKind>("FOCUS");
@@ -173,6 +184,12 @@ export default function PomodoroScreen() {
             </>
           )}
         </View>
+
+        {syncError && (
+          <View style={styles.warning}>
+            <Text style={styles.warningText}>{syncError} Showing the timer saved on this phone.</Text>
+          </View>
+        )}
 
         {!notificationsAllowed && (
           <View style={styles.warning}>

@@ -1,26 +1,60 @@
 package pawel.michon.timeManagement.helper_service;
 
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import pawel.michon.timeManagement.helper_service.dto.EmailMqMessageDto;
-import pawel.michon.timeManagement.helper_service.service.EmailService;
 import pawel.michon.timeManagement.helper_service.dto.EmailDto;
+import pawel.michon.timeManagement.helper_service.dto.MqMessageDto;
+import pawel.michon.timeManagement.helper_service.dto.PomodoroEventDetailsDto;
+import pawel.michon.timeManagement.helper_service.service.EmailService;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class MqConsumer {
 
-    @Autowired
-    EmailService emailService;
+    private final EmailService emailService;
 
-    @RabbitListener(queues = "q.email")
-    public void rabbitListener(EmailMqMessageDto message){
+    private final JsonMapper jsonMapper;
+
+    public MqConsumer(EmailService emailService, JsonMapper jsonMapper) {
+        this.emailService = emailService;
+        this.jsonMapper = jsonMapper;
+    }
+
+    @RabbitListener(queues = MQConfig.HELPER_QUEUE)
+    public void rabbitListener(MqMessageDto message){
         System.out.println("Event received:"+message);
-        switch(message.email().type()){
+        switch (message.type()) {
+            case EMAIL_EVENT -> handleEmail(readDetails(message, EmailDto.class));
+            case POMODORO_EVENT -> handlePomodoroEvent(readDetails(message, PomodoroEventDetailsDto.class));
+        }
+    }
+
+    private void handleEmail(EmailDto email) {
+        switch(email.type()){
             case "ACCOUNT_ACTIVATION":
-                emailService.sendEmail(message.email().destination_mail(),"Account activation",message.email().body());
+                emailService.sendEmail(email.destination_mail(),"Account activation",email.body());
                 break;
         }
     }
 
+    //Only printed for now, the push notification is not sent yet
+    private void handlePomodoroEvent(PomodoroEventDetailsDto event) {
+        System.out.println("Pomodoro event: eventType=" + event.eventType()
+                + ", exponentPushToken=" + event.exponentPushToken());
+    }
+
+    //Throwing AmqpRejectAndDontRequeueException drops a broken message,
+    //any other exception would put it back on the queue and it would be redelivered forever
+    private <T> T readDetails(MqMessageDto message, Class<T> detailsClass) {
+        if (message.details() == null || message.details().isNull()) {
+            throw new AmqpRejectAndDontRequeueException("Message " + message.id() + " has no details");
+        }
+        try {
+            return jsonMapper.treeToValue(message.details(), detailsClass);
+        } catch (JacksonException e) {
+            throw new AmqpRejectAndDontRequeueException("Invalid details of message " + message.id(), e);
+        }
+    }
 }
