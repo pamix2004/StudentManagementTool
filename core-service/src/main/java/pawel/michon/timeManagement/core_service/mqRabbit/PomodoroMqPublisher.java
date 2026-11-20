@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import pawel.michon.timeManagement.core_service.dto.MqMessage;
 import pawel.michon.timeManagement.core_service.dto.PomodoroEventDetails;
@@ -19,14 +20,16 @@ public class PomodoroMqPublisher {
 
     private final RabbitTemplate rabbitTemplate;
 
-    public PomodoroMqPublisher(RabbitTemplate rabbitTemplate) {
+    //Push tokens are not stored per user yet, so every event goes to the one device set in app.expoPushToken.
+    //null when the property is empty, helper-service then sends no push
+    private final String exponentPushToken;
+
+    public PomodoroMqPublisher(RabbitTemplate rabbitTemplate, @Value("${app.expoPushToken:}") String exponentPushToken) {
         this.rabbitTemplate = rabbitTemplate;
+        this.exponentPushToken = exponentPushToken.isBlank() ? null : exponentPushToken.trim();
     }
 
     public void publish(Integer userId, PomodoroEventType eventType) {
-        //Push tokens are not stored yet, so there is no device to send the notification to
-        String exponentPushToken = null;
-
         MqMessage message = MqMessage.pomodoroEvent(new PomodoroEventDetails(exponentPushToken, eventType));
         try {
             rabbitTemplate.convertAndSend(MQConfig.HELPER_QUEUE, message);

@@ -1,7 +1,7 @@
 import { SplashScreen, Stack } from "expo-router";
 import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { loadSession, useSession } from "@/lib/session";
+import { getSession, loadSession, useSession } from "@/lib/session";
 
 // Keep the splash screen visible until the saved tokens have been read.
 SplashScreen.preventAutoHideAsync();
@@ -10,8 +10,12 @@ export default function RootLayout() {
   const { isLoading, tokens } = useSession();
   const isLoggedIn = tokens !== null;
 
+  // A background notification task may have loaded the session already and refreshed the tokens,
+  // reading the storage again could replace them with older ones.
   useEffect(() => {
-    loadSession();
+    if (getSession().isLoading) {
+      loadSession();
+    }
   }, []);
 
   useEffect(() => {

@@ -7,6 +7,7 @@ import pawel.michon.timeManagement.helper_service.dto.EmailDto;
 import pawel.michon.timeManagement.helper_service.dto.MqMessageDto;
 import pawel.michon.timeManagement.helper_service.dto.PomodoroEventDetailsDto;
 import pawel.michon.timeManagement.helper_service.service.EmailService;
+import pawel.michon.timeManagement.helper_service.service.PushNotificationService;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -15,10 +16,13 @@ public class MqConsumer {
 
     private final EmailService emailService;
 
+    private final PushNotificationService pushNotificationService;
+
     private final JsonMapper jsonMapper;
 
-    public MqConsumer(EmailService emailService, JsonMapper jsonMapper) {
+    public MqConsumer(EmailService emailService, PushNotificationService pushNotificationService, JsonMapper jsonMapper) {
         this.emailService = emailService;
+        this.pushNotificationService = pushNotificationService;
         this.jsonMapper = jsonMapper;
     }
 
@@ -39,10 +43,14 @@ public class MqConsumer {
         }
     }
 
-    //Only printed for now, the push notification is not sent yet
+    //Every timer change makes the phone read the timer from core-service again, the push itself carries no timer data
     private void handlePomodoroEvent(PomodoroEventDetailsDto event) {
-        System.out.println("Pomodoro event: eventType=" + event.eventType()
-                + ", exponentPushToken=" + event.exponentPushToken());
+        String token = event.exponentPushToken();
+        if (token == null || token.isBlank()) {
+            System.out.println("Pomodoro event " + event.eventType() + " has no push token, no push sent");
+            return;
+        }
+        pushNotificationService.sendDataNotification(token, PushNotificationService.POMODORO_SYNC);
     }
 
     //Throwing AmqpRejectAndDontRequeueException drops a broken message,

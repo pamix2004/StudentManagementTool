@@ -3,3 +3,6 @@
 *.env*
 **/README.md
 **/CLAUDE.md
+
+.next/
+target/

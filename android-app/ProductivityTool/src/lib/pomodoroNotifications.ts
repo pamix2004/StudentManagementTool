@@ -7,14 +7,19 @@ import type { PomodoroKind } from "@/lib/pomodoroTimer";
 export const POMODORO_CHANNEL_ID = "pomodoro";
 
 // Shows the notification with sound also while the app is open. Must run before any notification arrives.
+// Data-only push notifications (no title and no body) are not shown, they only run the background task.
 export function configureNotificationHandler() {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (notification) => {
+      const { title, body } = notification.request.content;
+      const isVisible = Boolean(title || body);
+      return {
+        shouldShowBanner: isVisible,
+        shouldShowList: isVisible,
+        shouldPlaySound: isVisible,
+        shouldSetBadge: false,
+      };
+    },
   });
 }
 
