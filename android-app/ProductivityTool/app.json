@@ -19,9 +19,8 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.pamix.ProductivityTool",
-      "permissions": [
-        "android.permission.USE_EXACT_ALARM"
-      ]
+      "permissions": ["android.permission.USE_EXACT_ALARM"],
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "server",

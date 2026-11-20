@@ -41,3 +41,6 @@ example
 # generated native folders
 /ios
 /android
+
+# Firebase Admin service account key
+/studentmanagementtool-179b9-firebase-adminsdk-fbsvc-11dc66012e.json

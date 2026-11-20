@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "466418216815",
+    "project_id": "studentmanagementtool-179b9",
+    "storage_bucket": "studentmanagementtool-179b9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:466418216815:android:f706c70555709693a8c29a",
+        "android_client_info": {
+          "package_name": "com.pamix.ProductivityTool"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDItZJg_8UmMHGUlazFOF_Pf4lj54X-ML4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
