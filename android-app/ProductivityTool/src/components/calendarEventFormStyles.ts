@@ -108,4 +108,22 @@ export const formStyles = StyleSheet.create({
   disabled: {
     opacity: 0.5,
   },
+  // The "Delete" button at the bottom of the "Edit event" form and of the kanban card details.
+  deleteButton: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#E8C4C0",
+    borderRadius: 8,
+    backgroundColor: "#FFFFFF",
+    paddingVertical: 12,
+    marginTop: 8,
+  },
+  deleteText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#B3261E",
+  },
 });

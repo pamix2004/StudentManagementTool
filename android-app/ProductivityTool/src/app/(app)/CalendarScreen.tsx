@@ -8,6 +8,7 @@ import FullCalendarView from "@/components/FullCalendarView";
 import {
   addTagToCalendarEvent,
   createCalendarEvent,
+  deleteCalendarEvent,
   getCalendarEvents,
   removeTagFromCalendarEvent,
   updateCalendarEventDetails,
@@ -119,6 +120,30 @@ export default function CalendarScreen() {
     return applySavedEvent(await removeTagFromCalendarEvent(editedEventId, tagId));
   }
 
+  // Called by the "Edit event" form after the user confirmed. Returns an error message, or null when the event was deleted.
+  async function handleDelete(): Promise<string | null> {
+    if (editedEventId === null) return null;
+    const deletedId = editedEventId;
+
+    const result = await deleteCalendarEvent(deletedId);
+    if (!result.ok) {
+      return result.message;
+    }
+
+    setEvents((current) => {
+      const remainingEvents: CalendarEvent[] = [];
+      for (const event of current) {
+        if (event.id !== deletedId) {
+          remainingEvents.push(event);
+        }
+      }
+      return remainingEvents;
+    });
+    // Closes the form, it would otherwise show an event that no longer exists.
+    setEditedEventId(null);
+    return null;
+  }
+
   // The saved event comes back from the backend, so the calendar shows exactly what was stored.
   function applySavedEvent(result: SaveCalendarEventResult): string | null {
     if (!result.ok) {
@@ -196,6 +221,7 @@ export default function CalendarScreen() {
           onSave={handleSave}
           onAddTag={handleAddTag}
           onRemoveTag={handleRemoveTag}
+          onDelete={handleDelete}
           onClose={() => setEditedEventId(null)}
         />
       )}

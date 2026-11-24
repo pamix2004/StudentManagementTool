@@ -1,4 +1,4 @@
-import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedRef } from "react-native-reanimated";
 import Sortable, { type SortableGridDragEndParams } from "react-native-sortables";
 import KanbanCardView from "@/components/kanban/KanbanCardView";
@@ -13,6 +13,10 @@ type Props = {
   isRefreshing: boolean;
   onRefresh: () => void;
   onRename: () => void;
+  // Asks for confirmation and deletes the column, the screen does both.
+  onDelete: () => void;
+  // True while the column is being deleted, then a spinner is shown instead of "Delete".
+  isDeleting: boolean;
   onAddCard: () => void;
   onOpenCard: (cardId: number) => void;
   // Called when a card was dropped at a new place in this column.
@@ -29,6 +33,8 @@ export default function KanbanColumnView({
   isRefreshing,
   onRefresh,
   onRename,
+  onDelete,
+  isDeleting,
   onAddCard,
   onOpenCard,
   onCardDragEnd,
@@ -38,6 +44,13 @@ export default function KanbanColumnView({
 
   // Going over the WIP limit is allowed, the column only shows the count in red then.
   const isOverLimit = column.wipLimit !== null && cards.length > column.wipLimit;
+
+  let deleteContent;
+  if (isDeleting) {
+    deleteContent = <ActivityIndicator size="small" color="#B3261E" />;
+  } else {
+    deleteContent = <Text style={styles.deleteAction}>Delete</Text>;
+  }
 
   return (
     <View style={[styles.column, { width, height }]}>
@@ -52,8 +65,17 @@ export default function KanbanColumnView({
         <Text style={[styles.count, isOverLimit && styles.countOverLimit]}>
           {column.wipLimit === null ? cards.length : `${cards.length} / ${column.wipLimit}`}
         </Text>
-        <Pressable onPress={onRename} hitSlop={8}>
+        <Pressable onPress={onRename} disabled={isDeleting} hitSlop={8}>
           <Text style={styles.headerAction}>Rename</Text>
+        </Pressable>
+        <Pressable
+          onPress={onDelete}
+          disabled={isDeleting}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete column ${column.title}`}
+        >
+          {deleteContent}
         </Pressable>
       </View>
 
@@ -129,6 +151,10 @@ const styles = StyleSheet.create({
   headerAction: {
     fontSize: 14,
     color: "#C2652A",
+  },
+  deleteAction: {
+    fontSize: 14,
+    color: "#B3261E",
   },
   cards: {
     flex: 1,

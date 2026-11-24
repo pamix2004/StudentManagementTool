@@ -28,6 +28,74 @@ export async function getKanbanBoards(): Promise<GetKanbanBoardsResult> {
   return { ok: false, message: `Could not load kanban boards (status ${response.status}).` };
 }
 
+export type CreateKanbanBoardResult =
+  | { ok: true; board: KanbanBoard }
+  | { ok: false; message: string };
+
+// POST /core-service/kanban with { "title": "..." } answers 201 with the created board.
+export async function createKanbanBoard(title: string): Promise<CreateKanbanBoardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(KANBAN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: title }),
+    });
+  } catch {
+    return { ok: false, message: "Could not create the board. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, board: await response.json() };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, message: "Your session has expired. Please log in again." };
+  }
+
+  if (response.status === 409) {
+    return { ok: false, message: "You already have a board with this title." };
+  }
+
+  // 400 means an empty or too long title.
+  if (response.status >= 400 && response.status < 500) {
+    return { ok: false, message: await readErrorMessage(response, "Please check the entered title.") };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+export type DeleteKanbanBoardResult = { ok: true } | { ok: false; message: string };
+
+// DELETE /core-service/kanban/{id} deletes the board with all of its columns and cards, it answers 204 No Content.
+export async function deleteKanbanBoard(kanbanBoardId: number): Promise<DeleteKanbanBoardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${KANBAN_URL}/${kanbanBoardId}`, { method: "DELETE" });
+  } catch {
+    return { ok: false, message: "Could not delete the board. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, message: "Your session has expired. Please log in again." };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This board no longer exists. Please refresh the list." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please refresh the list.");
+    return { ok: false, message: `Could not delete the board: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
 export type GetKanbanBoardDataResult =
   | { ok: true; board: KanbanBoard; columns: KanbanColumn[] }
   | { ok: false; message: string };

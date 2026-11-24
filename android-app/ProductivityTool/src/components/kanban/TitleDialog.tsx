@@ -10,10 +10,17 @@ type Props = {
   // Saves the trimmed title and returns an error message, or null when it was saved.
   onSave: (title: string) => Promise<string | null>;
   onClose: () => void;
+  // Text of the confirm button, "Save" when not given.
+  saveLabel?: string;
 };
 
-// Small dialog with a single text field, used to rename the board and its columns.
-export default function TitleDialog({ heading, initialTitle, onSave, onClose }: Props) {
+// Small dialog with a single text field, used to create a board and to rename the board and its columns.
+export default function TitleDialog({ heading, initialTitle, onSave, onClose, saveLabel }: Props) {
+  let buttonLabel = "Save";
+  if (saveLabel !== undefined) {
+    buttonLabel = saveLabel;
+  }
+
   const [title, setTitle] = useState(initialTitle);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -78,7 +85,7 @@ export default function TitleDialog({ heading, initialTitle, onSave, onClose }: 
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
             <Pressable style={styles.saveButton} onPress={handleSave} disabled={isSaving}>
-              {isSaving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.saveText}>Save</Text>}
+              {isSaving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.saveText}>{buttonLabel}</Text>}
             </Pressable>
           </View>
         </View>

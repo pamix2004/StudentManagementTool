@@ -9,6 +9,7 @@ import NoteForm from "@/components/NoteForm";
 import {
   addTagToNote,
   createNote,
+  deleteNote,
   getNotes,
   removeTagFromNote,
   updateNoteBody,
@@ -134,6 +135,31 @@ export default function NotesScreen() {
     return applySavedTags(await removeTagFromNote(editedNote.id, tagId));
   }
 
+  // Called by the form after the user confirmed. Returns an error message, or null when the note was deleted.
+  async function handleDelete(): Promise<string | null> {
+    if (editedNote === null) return null;
+    const deletedId = editedNote.id;
+
+    const result = await deleteNote(deletedId);
+    if (!result.ok) {
+      return result.message;
+    }
+
+    setNotes((current) => {
+      const remainingNotes: Note[] = [];
+      for (const note of current) {
+        if (note.id !== deletedId) {
+          remainingNotes.push(note);
+        }
+      }
+      return remainingNotes;
+    });
+    // Closes the form, it would otherwise show a note that no longer exists.
+    setIsFormOpen(false);
+    setEditedNote(null);
+    return null;
+  }
+
   // Only the tags are taken from the answer, so text typed in the form and a new position are kept.
   function applySavedTags(result: SaveNoteResult): string | null {
     if (!result.ok) {
@@ -247,6 +273,7 @@ export default function NotesScreen() {
           onSave={handleSave}
           onAddTag={handleAddTag}
           onRemoveTag={handleRemoveTag}
+          onDelete={handleDelete}
           onClose={() => setIsFormOpen(false)}
         />
       )}

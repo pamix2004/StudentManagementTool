@@ -173,6 +173,32 @@ export async function updateKanbanCardPriority(
   return { ok: false, message: await readSaveError(response, "The priority was rejected.") };
 }
 
+// PATCH /core-service/kanbanCard/{cardId}/deadline with { "deadline": "2026-11-05T18:00:00" }. null removes the deadline.
+// Answers with the whole updated card.
+export async function updateKanbanCardDeadline(cardId: number, deadline: string | null): Promise<SaveKanbanCardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${CARDS_URL}/${cardId}/deadline`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deadline: deadline }),
+    });
+  } catch {
+    return { ok: false, message: "Could not save the deadline. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, card: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This card no longer exists. Please refresh the board." };
+  }
+
+  // 400 means the backend could not read the date.
+  return { ok: false, message: await readSaveError(response, "The deadline was rejected.") };
+}
+
 // Attaches one of the user's tags to a card and answers with the card and its new list of tags.
 // PUT /core-service/kanbanCard/{cardId}/tags/{tagId}. Adding a tag that is already attached is not an error.
 export async function addTagToKanbanCard(cardId: number, tagId: number): Promise<SaveKanbanCardResult> {
@@ -183,6 +209,28 @@ export async function addTagToKanbanCard(cardId: number, tagId: number): Promise
 // DELETE /core-service/kanbanCard/{cardId}/tags/{tagId}. Removing a tag that is not attached is not an error.
 export async function removeTagFromKanbanCard(cardId: number, tagId: number): Promise<SaveKanbanCardResult> {
   return changeKanbanCardTag(cardId, tagId, "DELETE");
+}
+
+export type DeleteKanbanCardResult = { ok: true } | { ok: false; message: string };
+
+// DELETE /core-service/kanbanCard/{cardId} deletes the card for good and answers 204 No Content.
+export async function deleteKanbanCard(cardId: number): Promise<DeleteKanbanCardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${CARDS_URL}/${cardId}`, { method: "DELETE" });
+  } catch {
+    return { ok: false, message: "Could not delete the card. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This card no longer exists. Please refresh the board." };
+  }
+
+  return { ok: false, message: await readSaveError(response, "The card could not be deleted.") };
 }
 
 async function changeKanbanCardTag(cardId: number, tagId: number, method: "PUT" | "DELETE"): Promise<SaveKanbanCardResult> {

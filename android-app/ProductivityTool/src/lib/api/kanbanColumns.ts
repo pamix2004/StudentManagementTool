@@ -118,3 +118,35 @@ export async function updateKanbanColumnPosition(columnId: number, position: str
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type DeleteKanbanColumnResult = { ok: true } | { ok: false; message: string };
+
+// DELETE /core-service/kanbanColumn/{columnId} deletes the column together with all of its cards
+// and answers 204 No Content.
+export async function deleteKanbanColumn(columnId: number): Promise<DeleteKanbanColumnResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${COLUMNS_URL}/${columnId}`, { method: "DELETE" });
+  } catch {
+    return { ok: false, message: "Could not delete the column. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, message: "Your session has expired. Please log in again." };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This column no longer exists. Please refresh the board." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please refresh the board.");
+    return { ok: false, message: `Could not delete the column: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

@@ -1,7 +1,7 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { generateKeyBetween } from "fractional-indexing";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Animated, { useAnimatedRef } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Sortable, { type SortableGridDragEndParams } from "react-native-sortables";
@@ -14,14 +14,21 @@ import { getKanbanBoardData, updateKanbanBoardTitle } from "@/lib/api/kanbanBoar
 import {
   addTagToKanbanCard,
   createKanbanCard,
+  deleteKanbanCard,
   getKanbanCards,
   moveKanbanCard,
   removeTagFromKanbanCard,
+  updateKanbanCardDeadline,
   updateKanbanCardDescription,
   updateKanbanCardPriority,
   updateKanbanCardTitle,
 } from "@/lib/api/kanbanCards";
-import { createKanbanColumn, updateKanbanColumnPosition, updateKanbanColumnTitle } from "@/lib/api/kanbanColumns";
+import {
+  createKanbanColumn,
+  deleteKanbanColumn,
+  updateKanbanColumnPosition,
+  updateKanbanColumnTitle,
+} from "@/lib/api/kanbanColumns";
 import { MAX_COLUMNS, byPosition, positionAfterDrag } from "@/lib/kanban";
 import type { KanbanBoard, KanbanCard, KanbanCardPriority, KanbanColumn } from "@/lib/types";
 
@@ -76,6 +83,8 @@ export default function KanbanBoardScreen() {
   const [openDialog, setOpenDialog] = useState<OpenDialog>(null);
   // Shown when saving a new order after a drag failed.
   const [orderError, setOrderError] = useState<string | null>(null);
+  // The column that is being deleted right now, its header shows a spinner meanwhile.
+  const [deletingColumnId, setDeletingColumnId] = useState<number | null>(null);
 
   function showBoard(result: FetchBoardResult) {
     if (!result.ok) {
@@ -206,6 +215,68 @@ export default function KanbanBoardScreen() {
     return null;
   }
 
+  // The same native dialog as when deleting a card. It says how many cards are deleted together with the column.
+  function confirmDeleteColumn(column: KanbanColumn) {
+    let cardCount = 0;
+    for (const card of cards) {
+      if (card.kanbanColumnId === column.id) {
+        cardCount = cardCount + 1;
+      }
+    }
+
+    let cardsText: string;
+    if (cardCount === 0) {
+      cardsText = "The column has no cards.";
+    } else if (cardCount === 1) {
+      cardsText = "Its 1 card will be deleted too.";
+    } else {
+      cardsText = `All of its ${cardCount} cards will be deleted too.`;
+    }
+
+    Alert.alert("Delete column", `Delete the column "${column.title}"? ${cardsText} This cannot be undone.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => deleteColumn(column.id) },
+    ]);
+  }
+
+  // The column and its cards are removed from the board only after the backend deleted them.
+  async function deleteColumn(columnId: number) {
+    // Only one column is deleted at a time.
+    if (deletingColumnId !== null) {
+      return;
+    }
+
+    setDeletingColumnId(columnId);
+    const result = await deleteKanbanColumn(columnId);
+    setDeletingColumnId(null);
+
+    if (!result.ok) {
+      // The column header has no room for a message, so the error is shown in a dialog.
+      Alert.alert("Could not delete the column", result.message);
+      return;
+    }
+
+    setColumns((current) => {
+      const remainingColumns: KanbanColumn[] = [];
+      for (const column of current) {
+        if (column.id !== columnId) {
+          remainingColumns.push(column);
+        }
+      }
+      return remainingColumns;
+    });
+    // The backend deleted the column's cards too.
+    setCards((current) => {
+      const remainingCards: KanbanCard[] = [];
+      for (const card of current) {
+        if (card.kanbanColumnId !== columnId) {
+          remainingCards.push(card);
+        }
+      }
+      return remainingCards;
+    });
+  }
+
   async function addColumn(title: string, wipLimit: number | null): Promise<string | null> {
     // New columns go to the right end, so their key is placed after the current last column.
     const position = generateKeyBetween(columns.at(-1)?.position ?? null, null);
@@ -254,6 +325,17 @@ export default function KanbanBoardScreen() {
     return null;
   }
 
+  // deadline is e.g. "2026-11-05T18:00:00", null removes it.
+  async function changeCardDeadline(cardId: number, deadline: string | null): Promise<string | null> {
+    const result = await updateKanbanCardDeadline(cardId, deadline);
+    if (!result.ok) {
+      return result.message;
+    }
+
+    replaceCard(result.card);
+    return null;
+  }
+
   async function addCardTag(cardId: number, tagId: number): Promise<string | null> {
     const result = await addTagToKanbanCard(cardId, tagId);
     if (!result.ok) return result.message;
@@ -280,6 +362,27 @@ export default function KanbanBoardScreen() {
 
     // Unlike replaceCard, the column and position from the answer are taken, they are what changed.
     setCards((current) => current.map((c) => (c.id === result.card.id ? result.card : c)).sort(byPosition));
+    return null;
+  }
+
+  // The card is removed from the board only after the backend deleted it, a deleted card cannot be put back.
+  async function deleteCard(cardId: number): Promise<string | null> {
+    const result = await deleteKanbanCard(cardId);
+    if (!result.ok) {
+      return result.message;
+    }
+
+    setCards((current) => {
+      const remainingCards: KanbanCard[] = [];
+      for (const card of current) {
+        if (card.id !== cardId) {
+          remainingCards.push(card);
+        }
+      }
+      return remainingCards;
+    });
+    // Closes the details, they would otherwise show a card that no longer exists.
+    closeDialog();
     return null;
   }
 
@@ -327,10 +430,12 @@ export default function KanbanBoardScreen() {
             card={card}
             columns={columns}
             onSave={(title, description) => saveCardText(card, title, description)}
+            onChangeDeadline={(deadline) => changeCardDeadline(card.id, deadline)}
             onChangePriority={(priority) => changeCardPriority(card.id, priority)}
             onAddTag={(tagId) => addCardTag(card.id, tagId)}
             onRemoveTag={(tagId) => removeCardTag(card.id, tagId)}
             onMove={(columnId) => moveCardToColumn(card, columnId)}
+            onDelete={() => deleteCard(card.id)}
             onClose={closeDialog}
           />
         );
@@ -403,6 +508,8 @@ export default function KanbanBoardScreen() {
                     isRefreshing={isRefreshing}
                     onRefresh={handleRefresh}
                     onRename={() => setOpenDialog({ type: "renameColumn", columnId: column.id })}
+                    onDelete={() => confirmDeleteColumn(column)}
+                    isDeleting={deletingColumnId === column.id}
                     onAddCard={() => setOpenDialog({ type: "addCard", columnId: column.id })}
                     onOpenCard={(cardId) => setOpenDialog({ type: "card", cardId })}
                     onCardDragEnd={handleCardDragEnd}

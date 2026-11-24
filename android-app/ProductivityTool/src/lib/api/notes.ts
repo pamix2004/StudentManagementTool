@@ -178,3 +178,34 @@ async function changeNoteTag(noteId: number, tagId: number, method: "PUT" | "DEL
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type DeleteNoteResult = { ok: true } | { ok: false; message: string };
+
+// DELETE /core-service/note/{noteId} deletes the note for good and answers 204 No Content.
+export async function deleteNote(noteId: number): Promise<DeleteNoteResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${NOTES_URL}/${noteId}`, { method: "DELETE" });
+  } catch {
+    return { ok: false, message: "Could not delete the note. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, message: "Your session has expired. Please log in again." };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This note no longer exists. Please refresh the list." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please refresh the list.");
+    return { ok: false, message: `Could not delete the note: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -27,12 +28,15 @@ type Props = {
   // Attach / detach one tag of an existing note in the backend. Return an error message, or null when it worked.
   onAddTag: (tagId: number) => Promise<string | null>;
   onRemoveTag: (tagId: number) => Promise<string | null>;
+  // Deletes the existing note. Returns an error message, or null when it worked (then the screen closes the form).
+  onDelete: () => Promise<string | null>;
   onClose: () => void;
 };
 
 // Title and body are saved with the Save button, tags are saved right away.
 // A new note gets its tags after it was saved, because the tag endpoints need the id of the note.
-export default function NoteForm({ note, onSave, onAddTag, onRemoveTag, onClose }: Props) {
+// An existing note has a "Delete note" button at the bottom, it asks for confirmation first.
+export default function NoteForm({ note, onSave, onAddTag, onRemoveTag, onDelete, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(note?.title ?? "");
   const [body, setBody] = useState(note?.body ?? "");
@@ -46,6 +50,9 @@ export default function NoteForm({ note, onSave, onAddTag, onRemoveTag, onClose 
   // True while a tag is being added or removed, so only one tag request runs at a time.
   const [isSavingTag, setIsSavingTag] = useState(false);
   const [tagError, setTagError] = useState<string | null>(null);
+  // True while the note is being deleted.
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Loads the tags once when the form opens, so tags created in the meantime are included.
   useEffect(() => {
@@ -100,11 +107,68 @@ export default function NoteForm({ note, onSave, onAddTag, onRemoveTag, onClose 
     onClose();
   }
 
-  // Also called by the Android back button. Ignored while saving, so the result of the request is not lost.
+  // The same native dialog as when deleting a tag or a card. Nothing is sent until the user taps "Delete" in it.
+  function confirmDelete() {
+    if (note === null) {
+      return;
+    }
+    Alert.alert("Delete note", `Delete the note "${note.title}"? This cannot be undone.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: handleDelete },
+    ]);
+  }
+
+  async function handleDelete() {
+    if (isDeleting) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setDeleteError(null);
+    const message = await onDelete();
+    // On success the screen removes the note and closes the form, so the state only changes after an error.
+    if (message !== null) {
+      setDeleteError(message);
+      setIsDeleting(false);
+    }
+  }
+
+  // Also called by the Android back button. Ignored while saving or deleting, so the result of the request is not lost.
   function handleClose() {
-    if (!isSaving) {
+    if (!isSaving && !isDeleting) {
       onClose();
     }
+  }
+
+  // Only an existing note can be deleted, a new one is just closed with Cancel.
+  let deleteSection = null;
+  if (note !== null) {
+    let deleteButtonContent;
+    if (isDeleting) {
+      deleteButtonContent = <ActivityIndicator color="#B3261E" />;
+    } else {
+      deleteButtonContent = <Text style={styles.deleteText}>Delete note</Text>;
+    }
+
+    let deleteErrorText = null;
+    if (deleteError !== null) {
+      deleteErrorText = <Text style={styles.error}>{deleteError}</Text>;
+    }
+
+    deleteSection = (
+      // At the very bottom, away from the other buttons, so it is not tapped by mistake.
+      <View style={styles.section}>
+        {deleteErrorText}
+        <Pressable
+          style={[styles.deleteButton, (isSaving || isDeleting) && styles.disabled]}
+          onPress={confirmDelete}
+          disabled={isSaving || isDeleting}
+          accessibilityRole="button"
+        >
+          {deleteButtonContent}
+        </Pressable>
+      </View>
+    );
   }
 
   return (
@@ -115,13 +179,13 @@ export default function NoteForm({ note, onSave, onAddTag, onRemoveTag, onClose 
         style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
       >
         <View style={styles.header}>
-          <Pressable onPress={handleClose} disabled={isSaving} hitSlop={8}>
+          <Pressable onPress={handleClose} disabled={isSaving || isDeleting} hitSlop={8}>
             <Text style={styles.headerAction}>Cancel</Text>
           </Pressable>
 
           <Text style={styles.heading}>{note ? "Edit note" : "New note"}</Text>
 
-          <Pressable onPress={handleSave} disabled={isSaving} hitSlop={8}>
+          <Pressable onPress={handleSave} disabled={isSaving || isDeleting} hitSlop={8}>
             {isSaving ? (
               <ActivityIndicator color="#C2652A" />
             ) : (
@@ -215,6 +279,8 @@ export default function NoteForm({ note, onSave, onAddTag, onRemoveTag, onClose 
               </View>
             </>
           )}
+
+          {deleteSection}
         </ScrollView>
       </KeyboardAvoidingView>
     </Modal>
@@ -315,5 +381,23 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.5,
+  },
+  // Looks the same as the "Delete" button in the "Edit event" form and the kanban card details.
+  deleteButton: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#E8C4C0",
+    borderRadius: 8,
+    backgroundColor: "#FFFFFF",
+    paddingVertical: 12,
+    marginTop: 8,
+  },
+  deleteText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#B3261E",
   },
 });

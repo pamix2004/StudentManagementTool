@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formStyles as styles } from "@/components/calendarEventFormStyles";
 import { getTags } from "@/lib/api/tags";
@@ -19,13 +19,16 @@ type Props = {
   // Attach / detach one tag in the backend. Return an error message, or null when it worked.
   onAddTag: (tagId: number) => Promise<string | null>;
   onRemoveTag: (tagId: number) => Promise<string | null>;
+  // Deletes the event. Returns an error message, or null when it worked (then the screen closes the form).
+  onDelete: () => Promise<string | null>;
   onClose: () => void;
 };
 
 // Form opened by tapping an event. Lets the user change its title, description and tags.
 // The time is changed by dragging the event on the calendar, so it is only shown here.
 // Title and description are saved with the Save button, tags are saved right away.
-export default function EditCalendarEventForm({ event, timeLabel, onSave, onAddTag, onRemoveTag, onClose }: Props) {
+// The "Delete event" button at the bottom asks for confirmation first.
+export default function EditCalendarEventForm({ event, timeLabel, onSave, onAddTag, onRemoveTag, onDelete, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(event.title);
   const [description, setDescription] = useState(event.description ?? "");
@@ -39,6 +42,9 @@ export default function EditCalendarEventForm({ event, timeLabel, onSave, onAddT
   // True while a tag is being added or removed, so only one tag request runs at a time.
   const [isSavingTag, setIsSavingTag] = useState(false);
   const [tagError, setTagError] = useState<string | null>(null);
+  // True while the event is being deleted.
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Loads the tags once when the form opens, so tags created in the meantime are included.
   useEffect(() => {
@@ -92,11 +98,41 @@ export default function EditCalendarEventForm({ event, timeLabel, onSave, onAddT
     onClose();
   }
 
-  // Also called by the Android back button. Ignored while saving, so the result of the request is not lost.
+  // The same native dialog as when deleting a tag. Nothing is sent until the user taps "Delete" in it.
+  function confirmDelete() {
+    Alert.alert("Delete event", `Delete the event "${event.title}"? This cannot be undone.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: handleDelete },
+    ]);
+  }
+
+  async function handleDelete() {
+    if (isDeleting) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setDeleteError(null);
+    const message = await onDelete();
+    // On success the screen removes the event and closes the form, so the state only changes after an error.
+    if (message !== null) {
+      setDeleteError(message);
+      setIsDeleting(false);
+    }
+  }
+
+  // Also called by the Android back button. Ignored while saving or deleting, so the result of the request is not lost.
   function handleClose() {
-    if (!isSaving) {
+    if (!isSaving && !isDeleting) {
       onClose();
     }
+  }
+
+  let deleteButtonContent;
+  if (isDeleting) {
+    deleteButtonContent = <ActivityIndicator color="#B3261E" />;
+  } else {
+    deleteButtonContent = <Text style={styles.deleteText}>Delete event</Text>;
   }
 
   return (
@@ -107,13 +143,13 @@ export default function EditCalendarEventForm({ event, timeLabel, onSave, onAddT
         style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
       >
         <View style={styles.header}>
-          <Pressable onPress={handleClose} disabled={isSaving} hitSlop={8}>
+          <Pressable onPress={handleClose} disabled={isSaving || isDeleting} hitSlop={8}>
             <Text style={styles.headerAction}>Cancel</Text>
           </Pressable>
 
           <Text style={styles.heading}>Edit event</Text>
 
-          <Pressable onPress={handleSave} disabled={isSaving} hitSlop={8}>
+          <Pressable onPress={handleSave} disabled={isSaving || isDeleting} hitSlop={8}>
             {isSaving ? (
               <ActivityIndicator color="#C2652A" />
             ) : (
@@ -201,6 +237,19 @@ export default function EditCalendarEventForm({ event, timeLabel, onSave, onAddT
                 ))}
               </View>
             )}
+          </View>
+
+          {/* At the very bottom, away from the other buttons, so it is not tapped by mistake. */}
+          <View style={styles.section}>
+            {deleteError !== null && <Text style={styles.error}>{deleteError}</Text>}
+            <Pressable
+              style={[styles.deleteButton, (isSaving || isDeleting) && styles.disabled]}
+              onPress={confirmDelete}
+              disabled={isSaving || isDeleting}
+              accessibilityRole="button"
+            >
+              {deleteButtonContent}
+            </Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

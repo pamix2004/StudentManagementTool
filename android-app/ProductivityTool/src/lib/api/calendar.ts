@@ -214,3 +214,34 @@ export async function removeTagFromCalendarEvent(eventId: number, tagId: number)
 
   return { ok: false, message: SERVER_ERROR };
 }
+
+export type DeleteCalendarEventResult = { ok: true } | { ok: false; message: string };
+
+// DELETE /core-service/calendar/{eventId} deletes the event for good and answers 204 No Content.
+export async function deleteCalendarEvent(eventId: number): Promise<DeleteCalendarEventResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${CALENDAR_URL}/${eventId}`, { method: "DELETE" });
+  } catch {
+    return { ok: false, message: "Could not delete the event. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, message: SESSION_EXPIRED };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This event no longer exists. Please refresh the calendar." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please refresh the calendar.");
+    return { ok: false, message: `Could not delete the event: ${reason}` };
+  }
+
+  return { ok: false, message: SERVER_ERROR };
+}
