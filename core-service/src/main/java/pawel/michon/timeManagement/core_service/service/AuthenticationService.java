@@ -3,6 +3,7 @@ package pawel.michon.timeManagement.core_service.service;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
+import jakarta.annotation.PostConstruct;
 import org.apache.catalina.util.StandardSessionIdGenerator;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,11 +23,16 @@ import pawel.michon.timeManagement.core_service.mqRabbit.MQConfig;
 import pawel.michon.timeManagement.core_service.repository.TokenRepository;
 import pawel.michon.timeManagement.core_service.repository.UserRepository;
 import pawel.michon.timeManagement.core_service.util.JwtService;
+import pawel.michon.timeManagement.core_service.util.NetworkUtility;
 
 import java.time.LocalDateTime;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Service
 public class AuthenticationService {
+    private static final Logger log = LoggerFactory.getLogger(AuthenticationService.class);
+
     @Autowired
     UserRepository userRepository;
     @Autowired
@@ -42,9 +48,20 @@ public class AuthenticationService {
     private static final int ACTIVATION_TOKEN_VALIDITY_MINUTES = 15;
     private static final String INVALID_ACTIVATION_LINK_MESSAGE = "This activation link is invalid.";
 
-    //base url of the web app that the activation link points to, e.g. http://localhost:3000
+    //base url of the web app that the activation link points to, e.g. http://10.10.10.167:3000
+    //empty in application.properties = built from the local network IP of this computer at startup
     @Value("${app.activationLinkBaseUrl}")
     private String activationLinkBaseUrl;
+    @Value("${app.webAppPort}")
+    private int webAppPort;
+
+    @PostConstruct
+    void resolveActivationLinkBaseUrl(){
+        if(activationLinkBaseUrl == null || activationLinkBaseUrl.isBlank()){
+            activationLinkBaseUrl = "http://" + NetworkUtility.getLocalIpAddress() + ":" + webAppPort;
+        }
+        log.info("Activation links point to {}", activationLinkBaseUrl);
+    }
 
     @Transactional
     public LoginDto login(String email, String unhashedPassword){

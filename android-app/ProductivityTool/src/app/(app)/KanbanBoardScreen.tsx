@@ -18,11 +18,12 @@ import {
   moveKanbanCard,
   removeTagFromKanbanCard,
   updateKanbanCardDescription,
+  updateKanbanCardPriority,
   updateKanbanCardTitle,
 } from "@/lib/api/kanbanCards";
 import { createKanbanColumn, updateKanbanColumnPosition, updateKanbanColumnTitle } from "@/lib/api/kanbanColumns";
 import { MAX_COLUMNS, byPosition, positionAfterDrag } from "@/lib/kanban";
-import type { KanbanBoard, KanbanCard, KanbanColumn } from "@/lib/types";
+import type { KanbanBoard, KanbanCard, KanbanCardPriority, KanbanColumn } from "@/lib/types";
 
 const COLUMN_GAP = 12;
 const SIDE_PADDING = 16;
@@ -245,6 +246,14 @@ export default function KanbanBoardScreen() {
     return null;
   }
 
+  async function changeCardPriority(cardId: number, priority: KanbanCardPriority | null): Promise<string | null> {
+    const result = await updateKanbanCardPriority(cardId, priority);
+    if (!result.ok) return result.message;
+
+    replaceCard(result.card);
+    return null;
+  }
+
   async function addCardTag(cardId: number, tagId: number): Promise<string | null> {
     const result = await addTagToKanbanCard(cardId, tagId);
     if (!result.ok) return result.message;
@@ -318,6 +327,7 @@ export default function KanbanBoardScreen() {
             card={card}
             columns={columns}
             onSave={(title, description) => saveCardText(card, title, description)}
+            onChangePriority={(priority) => changeCardPriority(card.id, priority)}
             onAddTag={(tagId) => addCardTag(card.id, tagId)}
             onRemoveTag={(tagId) => removeCardTag(card.id, tagId)}
             onMove={(columnId) => moveCardToColumn(card, columnId)}

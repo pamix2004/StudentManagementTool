@@ -1,8 +1,9 @@
 "use client";
 
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
-import type { KanbanCard, Tag } from "@/lib/types";
+import type { KanbanCard, KanbanCardPriority, Tag } from "@/lib/types";
 import type { GetTagsResult } from "@/lib/api/tags";
+import type { UpdateKanbanCardResult } from "@/lib/api/kanbanCards";
 import Modal from "@/components/ui/Modal";
 import { PRIORITY_BADGE, formatDeadline } from "@/components/features/KanbanCardView";
 import {
@@ -10,18 +11,23 @@ import {
   getTagsAction,
   removeTagFromKanbanCardAction,
   updateKanbanCardDescriptionAction,
+  updateKanbanCardPriorityAction,
   updateKanbanCardTitleAction,
 } from "@/app/kanban-module/[kanbanId]/actions";
 
 export type KanbanCardTextChanges = { title?: string; description?: string | null };
 
+// The choices shown in the "Priority" row, null means "no priority".
+const PRIORITY_CHOICES: (KanbanCardPriority | null)[] = [null, "low", "medium", "high"];
+
 // The whole card in a dialog: full title and description, which the board shortens.
 // Clicking the title or the description edits it in place, like a note on the notes page.
-// Tags are added and removed here too.
+// The priority and the tags are changed here too.
 export default function KanbanCardDetails({
   card,
   columnTitle,
   onTextChange,
+  onPriorityChange,
   onAddTag,
   onRemoveTag,
   onClose,
@@ -29,6 +35,8 @@ export default function KanbanCardDetails({
   card: KanbanCard;
   columnTitle: string | null;
   onTextChange: (cardId: number, changes: KanbanCardTextChanges) => void;
+  // Changes the priority of the card on the page. The dialog saves the change in the backend itself.
+  onPriorityChange: (cardId: number, priority: KanbanCardPriority | null) => void;
   // Change one tag of the card on the page. The dialog saves the change in the backend itself.
   onAddTag: (cardId: number, tag: Tag) => void;
   onRemoveTag: (cardId: number, tagId: number) => void;
@@ -43,6 +51,9 @@ export default function KanbanCardDetails({
   const [userTags, setUserTags] = useState<Tag[]>([]);
   const [userTagsLoading, setUserTagsLoading] = useState(true);
   const [userTagsError, setUserTagsError] = useState<string | null>(null);
+  // True while a new priority is being saved. The buttons are disabled then, so a failed request
+  // can always restore the priority the card had before.
+  const [savingPriority, setSavingPriority] = useState(false);
 
   // Loads the user's tags once when the dialog opens, so tags created in the meantime are included.
   // The empty dependency list means it does not run again while the dialog stays open.
@@ -77,7 +88,6 @@ export default function KanbanCardDetails({
     };
   }, []);
 
-  const badge = card.priority ? PRIORITY_BADGE[card.priority] : null;
   const titleId = `kanban-card-${card.id}-title`;
 
   function startEditing(field: "title" | "description") {
@@ -151,6 +161,31 @@ export default function KanbanCardDetails({
       setError(`${result.message} The previous description was restored.`);
       onTextChange(card.id, { description: oldDescription });
     }
+  }
+
+  // Like the title, the new priority is shown right away and saved in the background.
+  async function handlePriorityClick(priority: KanbanCardPriority | null) {
+    if (savingPriority || priority === card.priority) {
+      return;
+    }
+
+    const oldPriority = card.priority;
+    setError(null);
+    setSavingPriority(true);
+    onPriorityChange(card.id, priority);
+
+    let result: UpdateKanbanCardResult;
+    try {
+      result = await updateKanbanCardPriorityAction(card.id, priority);
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not save the priority. Please try again." };
+    }
+    if (!result.ok) {
+      setError(`${result.message} The previous priority was restored.`);
+      onPriorityChange(card.id, oldPriority);
+    }
+    setSavingPriority(false);
   }
 
   // Like the title, the tag is shown right away and saved in the background.
@@ -253,6 +288,48 @@ export default function KanbanCardDetails({
     );
   }
 
+  // One button per priority. The selected one uses the same colours as the badge on the board.
+  const priorityButtons = PRIORITY_CHOICES.map(function (choice) {
+    let label: string;
+    let selectedClass: string;
+    if (choice === null) {
+      label = "None";
+      selectedClass = "border-stone-400 bg-sand text-stone-800";
+    } else {
+      label = PRIORITY_BADGE[choice].label;
+      selectedClass = PRIORITY_BADGE[choice].className;
+    }
+
+    const isSelected = choice === card.priority;
+    let stateClass: string;
+    if (isSelected) {
+      stateClass = `${selectedClass} font-medium`;
+    } else {
+      stateClass = "border-peach bg-cream text-stone-600 hover:bg-peach hover:text-stone-800";
+    }
+
+    let key: string;
+    if (choice === null) {
+      key = "none";
+    } else {
+      key = choice;
+    }
+
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => handlePriorityClick(choice)}
+        disabled={savingPriority}
+        // Tells screen readers which button is the current priority.
+        aria-pressed={isSelected}
+        className={`rounded-md border px-2.5 py-0.5 text-sm transition-colors duration-200 disabled:cursor-wait disabled:opacity-60 ${stateClass}`}
+      >
+        {label}
+      </button>
+    );
+  });
+
   const fieldClass =
     "w-full rounded border border-accent bg-cream px-2 py-1 text-stone-800 focus:outline-none";
 
@@ -301,7 +378,6 @@ export default function KanbanCardDetails({
 
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-stone-600">
         {columnTitle && <span>In {columnTitle}</span>}
-        {badge && <span className={`rounded border px-1.5 py-0.5 ${badge.className}`}>{badge.label} priority</span>}
         {card.deadline && <span>Due {formatDeadline(card.deadline)}</span>}
       </div>
 
@@ -337,6 +413,13 @@ export default function KanbanCardDetails({
             )}
           </div>
         )}
+      </div>
+
+      <div className="mt-4 flex flex-col gap-1">
+        <p className="text-sm text-stone-600">Priority</p>
+        <div role="group" aria-label="Priority" className="flex flex-wrap gap-1.5">
+          {priorityButtons}
+        </div>
       </div>
 
       <div className="mt-4 flex flex-col gap-1">

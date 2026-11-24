@@ -171,6 +171,41 @@ async function patchKanbanCardText(
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
+// PATCH /core-service/kanbanCard/{cardId}/priority with { "priority": "high" }. null removes the priority.
+// Answers with the whole updated card.
+export async function updateKanbanCardPriority(
+  cardId: number,
+  priority: KanbanCardPriority | null,
+): Promise<UpdateKanbanCardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/kanbanCard/${cardId}/priority`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ priority: priority }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not save the priority. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, card: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This card no longer exists. Please reload the page." };
+  }
+
+  // 400 means the backend did not accept the priority value.
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "The priority was rejected.");
+    return { ok: false, message: `Could not save the priority: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
 // Attaches one of the user's tags to a card and returns the card with its new list of tags.
 // PUT /core-service/kanbanCard/{cardId}/tags/{tagId}. Adding a tag that is already attached is not an error.
 export async function addTagToKanbanCard(cardId: number, tagId: number): Promise<UpdateKanbanCardResult> {

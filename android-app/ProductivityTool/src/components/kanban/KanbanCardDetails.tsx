@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formStyles as styles } from "@/components/calendarEventFormStyles";
-import { PriorityBadge } from "@/components/kanban/KanbanCardView";
 import { getTags } from "@/lib/api/tags";
-import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH, formatDeadline } from "@/lib/kanban";
-import type { KanbanCard, KanbanColumn, Tag } from "@/lib/types";
+import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH, PRIORITIES, PRIORITY_BADGE, formatDeadline } from "@/lib/kanban";
+import type { KanbanCard, KanbanCardPriority, KanbanColumn, Tag } from "@/lib/types";
 
 type Props = {
   // The card being shown. The screen passes it again with new tags after onAddTag / onRemoveTag worked.
@@ -14,6 +13,8 @@ type Props = {
   columns: KanbanColumn[];
   // Saves the title and description and returns an error message, or null when they were saved.
   onSave: (title: string, description: string | null) => Promise<string | null>;
+  // Saves a new priority (null removes it). Returns an error message, or null when it worked.
+  onChangePriority: (priority: KanbanCardPriority | null) => Promise<string | null>;
   // Attach / detach one tag in the backend. Return an error message, or null when it worked.
   onAddTag: (tagId: number) => Promise<string | null>;
   onRemoveTag: (tagId: number) => Promise<string | null>;
@@ -22,10 +23,19 @@ type Props = {
   onClose: () => void;
 };
 
-// Opened by tapping a card. Shows the whole card and lets the user change its title, description and tags.
-// The deadline and the priority are set when the card is created, the backend has no endpoint to change them.
-// Title and description are saved with the Save button, tags and the column are saved right away.
-export default function KanbanCardDetails({ card, columns, onSave, onAddTag, onRemoveTag, onMove, onClose }: Props) {
+// Opened by tapping a card. Shows the whole card and lets the user change its title, description, priority and tags.
+// The deadline is set when the card is created, the backend has no endpoint to change it.
+// Title and description are saved with the Save button, the priority, tags and the column are saved right away.
+export default function KanbanCardDetails({
+  card,
+  columns,
+  onSave,
+  onChangePriority,
+  onAddTag,
+  onRemoveTag,
+  onMove,
+  onClose,
+}: Props) {
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(card.title);
   const [description, setDescription] = useState(card.description ?? "");
@@ -42,6 +52,9 @@ export default function KanbanCardDetails({ card, columns, onSave, onAddTag, onR
   // True while the card is being moved to another column.
   const [isMoving, setIsMoving] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
+  // True while a new priority is being saved.
+  const [isSavingPriority, setIsSavingPriority] = useState(false);
+  const [priorityError, setPriorityError] = useState<string | null>(null);
 
   const columnTitle = columns.find((column) => column.id === card.kanbanColumnId)?.title ?? null;
 
@@ -75,6 +88,15 @@ export default function KanbanCardDetails({ card, columns, onSave, onAddTag, onR
     setTagError(null);
     setTagError(await change(tagId));
     setIsSavingTag(false);
+  }
+
+  async function changePriority(priority: KanbanCardPriority | null) {
+    if (isSavingPriority || priority === card.priority) return;
+
+    setIsSavingPriority(true);
+    setPriorityError(null);
+    setPriorityError(await onChangePriority(priority));
+    setIsSavingPriority(false);
   }
 
   async function moveTo(columnId: number) {
@@ -140,7 +162,6 @@ export default function KanbanCardDetails({ card, columns, onSave, onAddTag, onR
         <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
           <View style={[styles.chips, { alignItems: "center" }]}>
             {columnTitle && <Text style={styles.timeLabel}>In {columnTitle}</Text>}
-            {card.priority && <PriorityBadge priority={card.priority} />}
             {card.deadline && <Text style={styles.timeLabel}>Due {formatDeadline(card.deadline)}</Text>}
           </View>
 
@@ -166,6 +187,36 @@ export default function KanbanCardDetails({ card, columns, onSave, onAddTag, onR
             multiline
             textAlignVertical="top"
           />
+
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>
+              Priority <Text style={styles.sectionHint}>(saved right away)</Text>
+            </Text>
+
+            <View style={styles.chips}>
+              {[null, ...PRIORITIES].map((value) => {
+                const isSelected = value === card.priority;
+                return (
+                  <Pressable
+                    key={value ?? "none"}
+                    style={[styles.chip, isSelected && styles.chipSelected, isSavingPriority && !isSelected && styles.disabled]}
+                    onPress={() => changePriority(value)}
+                    disabled={isSavingPriority || isSelected}
+                    // Tells screen readers which priority is currently picked.
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
+                  >
+                    <Text style={[styles.chipText, isSelected && styles.chipSelectedText]}>
+                      {value ? PRIORITY_BADGE[value].label : "None"}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              {isSavingPriority && <ActivityIndicator color="#C2652A" />}
+            </View>
+
+            {priorityError && <Text style={styles.error}>{priorityError}</Text>}
+          </View>
 
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>

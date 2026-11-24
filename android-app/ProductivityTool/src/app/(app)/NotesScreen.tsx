@@ -6,7 +6,16 @@ import Animated, { useAnimatedRef } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Sortable, { type SortableGridDragEndParams } from "react-native-sortables";
 import NoteForm from "@/components/NoteForm";
-import { createNote, getNotes, updateNoteBody, updateNoteTitle, updateNotePosition } from "@/lib/api/notes";
+import {
+  addTagToNote,
+  createNote,
+  getNotes,
+  removeTagFromNote,
+  updateNoteBody,
+  updateNoteTitle,
+  updateNotePosition,
+  type SaveNoteResult,
+} from "@/lib/api/notes";
 import type { Note } from "@/lib/types";
 
 // Fractional index keys must be compared by code point, localeCompare would break the order.
@@ -31,6 +40,8 @@ export default function NotesScreen() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   // The note opened in the form, null while a new note is being created.
   const [editedNote, setEditedNote] = useState<Note | null>(null);
+  // The form gets the note from the list, so tags added or removed in the form are shown right away.
+  const openedNote = editedNote ? (notes.find((note) => note.id === editedNote.id) ?? editedNote) : null;
 
   async function loadNotes() {
     const result = await getNotes();
@@ -111,6 +122,26 @@ export default function NotesScreen() {
     setNotes((current) =>
       current.map((note) => (note.id === saved.id ? { ...note, title: saved.title, body: saved.body } : note)),
     );
+  }
+
+  async function handleAddTag(tagId: number): Promise<string | null> {
+    if (!editedNote) return null;
+    return applySavedTags(await addTagToNote(editedNote.id, tagId));
+  }
+
+  async function handleRemoveTag(tagId: number): Promise<string | null> {
+    if (!editedNote) return null;
+    return applySavedTags(await removeTagFromNote(editedNote.id, tagId));
+  }
+
+  // Only the tags are taken from the answer, so text typed in the form and a new position are kept.
+  function applySavedTags(result: SaveNoteResult): string | null {
+    if (!result.ok) {
+      return result.message;
+    }
+    const saved = result.note;
+    setNotes((current) => current.map((note) => (note.id === saved.id ? { ...note, tags: saved.tags } : note)));
+    return null;
   }
 
   // Called when a dragged note is dropped. data is the list of notes in their new order.
@@ -210,7 +241,15 @@ export default function NotesScreen() {
       )}
 
       {/* Mounted only while open, so the form always starts with the values of the note it was opened for. */}
-      {isFormOpen && <NoteForm note={editedNote} onSave={handleSave} onClose={() => setIsFormOpen(false)} />}
+      {isFormOpen && (
+        <NoteForm
+          note={openedNote}
+          onSave={handleSave}
+          onAddTag={handleAddTag}
+          onRemoveTag={handleRemoveTag}
+          onClose={() => setIsFormOpen(false)}
+        />
+      )}
     </View>
   );
 }

@@ -32,3 +32,10 @@ export function isTokenExpiredOrExpiringSoon(token: string): boolean {
   }
   return payload.exp * 1000 - Date.now() <= EXPIRY_MARGIN_MS;
 }
+
+// The backend puts is_activated = 1 into the access token once the account was activated with the link from the email.
+// Every endpoint except sendActivationMail answers 403 for a token without it.
+export function isAccountActivated(token: string): boolean {
+  const payload = decodeJwtPayload(token);
+  return payload !== null && payload.is_activated === 1;
+}

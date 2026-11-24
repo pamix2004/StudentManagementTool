@@ -8,6 +8,7 @@ import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanCardDto;
 import pawel.michon.timeManagement.core_service.dto.MoveKanbanCardDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardDescriptionDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardPriorityDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardTitleDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
 import pawel.michon.timeManagement.core_service.entity.KanbanCard;
@@ -155,6 +156,19 @@ public class KanbanCardService {
 
         KanbanCard card = getCardOfUserOrThrow(userId, cardId);
         card.setDescription(normalizeDescription(description));
+        return kanbanCardRepository.save(card);
+    }
+
+    /**
+     * Replaces the priority. Sending null removes it, the same as creating a card without a priority.
+     * */
+    @Transactional
+    public KanbanCard updateKanbanCardPriority(Integer userId, Long cardId, UpdateKanbanCardPriorityDto priorityDto){
+        if(priorityDto == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Priority must be specified");
+
+        KanbanCard card = getCardOfUserOrThrow(userId, cardId);
+        card.setPriority(priorityDto.priority());
         return kanbanCardRepository.save(card);
     }
 

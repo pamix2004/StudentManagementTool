@@ -1,3 +1,4 @@
+import { Link } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput } from "react-native";
 import { login } from "@/lib/api/auth";
@@ -81,6 +82,13 @@ export default function LoginScreen() {
           <Text style={styles.buttonText}>Log in</Text>
         )}
       </Pressable>
+
+      <Text style={styles.footer}>
+        {"Don't have an account? "}
+        <Link href="/register" style={styles.link}>
+          Register
+        </Link>
+      </Text>
     </ScrollView>
   );
 }
@@ -128,5 +136,15 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
     color: "#FFFFFF",
+  },
+  footer: {
+    marginTop: 8,
+    fontSize: 15,
+    color: "#7A6A5C",
+    textAlign: "center",
+  },
+  link: {
+    color: "#C2652A",
+    fontWeight: "600",
   },
 });

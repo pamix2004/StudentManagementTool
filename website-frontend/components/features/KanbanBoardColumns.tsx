@@ -27,7 +27,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { generateKeyBetween } from "fractional-indexing";
-import type { KanbanCard, KanbanColumn, Tag } from "@/lib/types";
+import type { KanbanCard, KanbanCardPriority, KanbanColumn, Tag } from "@/lib/types";
 import { KanbanCardView, SortableKanbanCard, cardDndId } from "@/components/features/KanbanCardView";
 import AddKanbanCardForm from "@/components/features/AddKanbanCardForm";
 import KanbanCardDetails, { type KanbanCardTextChanges } from "@/components/features/KanbanCardDetails";
@@ -454,6 +454,21 @@ export default function KanbanBoardColumns({
     setCards((current) => current.map((c) => (c.id === cardId ? { ...c, ...changes } : c)));
   }
 
+  // Only the priority is replaced, so a column or position changed by a drag in the meantime is kept.
+  function handleCardPriorityChange(cardId: number, priority: KanbanCardPriority | null) {
+    setCards(function (current: KanbanCard[]): KanbanCard[] {
+      const updatedCards: KanbanCard[] = [];
+      for (const card of current) {
+        if (card.id === cardId) {
+          updatedCards.push({ ...card, priority: priority });
+        } else {
+          updatedCards.push(card);
+        }
+      }
+      return updatedCards;
+    });
+  }
+
   // Adds or removes a single tag on the card shown in the dialog. Only that one tag is changed (not the whole
   // list replaced), so when two quick clicks are saved at the same time, undoing one of them keeps the other.
   // setCards is given a function so it works on the newest cards, even if a drag changed them in the meantime.
@@ -592,6 +607,7 @@ export default function KanbanBoardColumns({
           card={openCard}
           columnTitle={orderedColumns.find((c) => c.id === openCard.kanbanColumnId)?.title ?? null}
           onTextChange={handleCardTextChange}
+          onPriorityChange={handleCardPriorityChange}
           onAddTag={handleAddCardTag}
           onRemoveTag={handleRemoveCardTag}
           onClose={() => setOpenCardId(null)}

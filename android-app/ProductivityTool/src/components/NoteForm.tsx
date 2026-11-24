@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -11,7 +11,8 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Note } from "@/lib/types";
+import { getTags } from "@/lib/api/tags";
+import type { Note, Tag } from "@/lib/types";
 
 // Same limits as the backend.
 const MAX_TITLE_LENGTH = 255;
@@ -19,18 +20,65 @@ const MAX_BODY_LENGTH = 65535;
 
 type Props = {
   // The note being edited, or null when a new note is created.
+  // The screen passes it again with new tags after onAddTag / onRemoveTag worked.
   note: Note | null;
   // Saves the note and returns an error message, or null when it was saved.
   onSave: (title: string, body: string) => Promise<string | null>;
+  // Attach / detach one tag of an existing note in the backend. Return an error message, or null when it worked.
+  onAddTag: (tagId: number) => Promise<string | null>;
+  onRemoveTag: (tagId: number) => Promise<string | null>;
   onClose: () => void;
 };
 
-export default function NoteForm({ note, onSave, onClose }: Props) {
+// Title and body are saved with the Save button, tags are saved right away.
+// A new note gets its tags after it was saved, because the tag endpoints need the id of the note.
+export default function NoteForm({ note, onSave, onAddTag, onRemoveTag, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(note?.title ?? "");
   const [body, setBody] = useState(note?.body ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  // All tags of the user, the ones not attached to the note yet are offered under "Add a tag".
+  const [userTags, setUserTags] = useState<Tag[]>([]);
+  const [isLoadingTags, setIsLoadingTags] = useState(true);
+  const [userTagsError, setUserTagsError] = useState<string | null>(null);
+  // True while a tag is being added or removed, so only one tag request runs at a time.
+  const [isSavingTag, setIsSavingTag] = useState(false);
+  const [tagError, setTagError] = useState<string | null>(null);
+
+  // Loads the tags once when the form opens, so tags created in the meantime are included.
+  useEffect(() => {
+    // Set when the form closes before the answer arrives, then the answer is ignored.
+    let cancelled = false;
+
+    getTags().then((result) => {
+      if (cancelled) return;
+
+      if (result.ok) {
+        setUserTags(result.tags);
+      } else {
+        setUserTagsError(result.message);
+      }
+      setIsLoadingTags(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const noteTags = note?.tags ?? [];
+  const tagsToAdd = userTags.filter((userTag) => !noteTags.some((tag) => tag.id === userTag.id));
+
+  async function changeTag(change: (tagId: number) => Promise<string | null>, tagId: number) {
+    if (isSavingTag) return;
+
+    setIsSavingTag(true);
+    setTagError(null);
+    setTagError(await change(tagId));
+    setIsSavingTag(false);
+  }
 
   async function handleSave() {
     const trimmedTitle = title.trim();
@@ -106,6 +154,67 @@ export default function NoteForm({ note, onSave, onClose }: Props) {
           />
 
           {error && <Text style={styles.error}>{error}</Text>}
+
+          {note === null ? (
+            <Text style={styles.message}>Tags can be added after the note was saved.</Text>
+          ) : (
+            <>
+              <View style={styles.section}>
+                <Text style={styles.sectionLabel}>
+                  Tags <Text style={styles.sectionHint}>(changes are saved right away)</Text>
+                </Text>
+
+                {noteTags.length === 0 ? (
+                  <Text style={styles.message}>No tags.</Text>
+                ) : (
+                  <View style={styles.chips}>
+                    {noteTags.map((tag) => (
+                      <Pressable
+                        key={tag.id}
+                        style={[styles.chip, isSavingTag && styles.disabled]}
+                        onPress={() => changeTag(onRemoveTag, tag.id)}
+                        disabled={isSavingTag}
+                        accessibilityLabel={`Remove tag ${tag.name}`}
+                      >
+                        <Text style={styles.chipText}>{tag.name}</Text>
+                        <Text style={styles.chipRemove}>×</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+
+                {tagError && <Text style={styles.error}>{tagError}</Text>}
+              </View>
+
+              <View style={styles.section}>
+                <Text style={styles.sectionLabel}>Add a tag</Text>
+
+                {isLoadingTags ? (
+                  <Text style={styles.message}>Loading tags...</Text>
+                ) : userTagsError ? (
+                  <Text style={styles.error}>{userTagsError}</Text>
+                ) : userTags.length === 0 ? (
+                  <Text style={styles.message}>You have no tags yet. Create them on the Tags screen.</Text>
+                ) : tagsToAdd.length === 0 ? (
+                  <Text style={styles.message}>All your tags are already added.</Text>
+                ) : (
+                  <View style={styles.chips}>
+                    {tagsToAdd.map((tag) => (
+                      <Pressable
+                        key={tag.id}
+                        style={[styles.chip, styles.chipAdd, isSavingTag && styles.disabled]}
+                        onPress={() => changeTag(onAddTag, tag.id)}
+                        disabled={isSavingTag}
+                        accessibilityLabel={`Add tag ${tag.name}`}
+                      >
+                        <Text style={styles.chipText}>+ {tag.name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </View>
+            </>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </Modal>
@@ -157,5 +266,54 @@ const styles = StyleSheet.create({
   },
   error: {
     color: "#B3261E",
+  },
+  section: {
+    gap: 8,
+  },
+  sectionLabel: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#3D2E22",
+  },
+  sectionHint: {
+    fontWeight: "400",
+    color: "#7A6A5C",
+  },
+  message: {
+    fontSize: 15,
+    color: "#7A6A5C",
+  },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderColor: "#E8D5C4",
+    borderRadius: 16,
+    backgroundColor: "#F3E4D6",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  chipText: {
+    fontSize: 15,
+    color: "#7A4A26",
+  },
+  // A tag that can still be added to the note.
+  chipAdd: {
+    borderStyle: "dashed",
+    backgroundColor: "#FFFFFF",
+  },
+  chipRemove: {
+    fontSize: 18,
+    lineHeight: 20,
+    color: "#B3261E",
+  },
+  disabled: {
+    opacity: 0.5,
   },
 });

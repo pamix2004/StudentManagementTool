@@ -8,6 +8,7 @@ import pawel.michon.timeManagement.core_service.dto.AddKanbanCardDto;
 import pawel.michon.timeManagement.core_service.dto.KanbanCardDisplayDto;
 import pawel.michon.timeManagement.core_service.dto.MoveKanbanCardDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardDescriptionDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardPriorityDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardTitleDto;
 import pawel.michon.timeManagement.core_service.entity.KanbanCard;
 import pawel.michon.timeManagement.core_service.mapper.KanbanCardMapper;
@@ -52,6 +53,14 @@ public class KanbanCardController {
     @PatchMapping("/{cardId}/description")
     public ResponseEntity<KanbanCardDisplayDto> updateKanbanCardDescription(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody UpdateKanbanCardDescriptionDto descriptionDto){
         KanbanCard card = kanbanCardService.updateKanbanCardDescription(userId, cardId, descriptionDto);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
+    }
+
+    //Sending {"priority": null} removes the priority. A value other than low/medium/high cannot be read
+    //into the enum, Spring answers that with 400 before this method is called
+    @PatchMapping("/{cardId}/priority")
+    public ResponseEntity<KanbanCardDisplayDto> updateKanbanCardPriority(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody UpdateKanbanCardPriorityDto priorityDto){
+        KanbanCard card = kanbanCardService.updateKanbanCardPriority(userId, cardId, priorityDto);
         return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
     }
 

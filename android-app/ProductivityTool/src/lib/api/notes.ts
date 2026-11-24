@@ -140,3 +140,41 @@ export async function updateNotePosition(noteId: number, position: string): Prom
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+// Attaches one of the user's tags to a note and answers with the note and its new list of tags.
+// PUT /core-service/note/{noteId}/tags/{tagId}. Adding a tag that is already attached is not an error.
+export async function addTagToNote(noteId: number, tagId: number): Promise<SaveNoteResult> {
+  return changeNoteTag(noteId, tagId, "PUT");
+}
+
+// Removes a tag from a note (the tag itself is kept) and answers with the note and its new list of tags.
+// DELETE /core-service/note/{noteId}/tags/{tagId}. Removing a tag that is not attached is not an error.
+export async function removeTagFromNote(noteId: number, tagId: number): Promise<SaveNoteResult> {
+  return changeNoteTag(noteId, tagId, "DELETE");
+}
+
+async function changeNoteTag(noteId: number, tagId: number, method: "PUT" | "DELETE"): Promise<SaveNoteResult> {
+  const action = method === "PUT" ? "add" : "remove";
+  let response: Response;
+  try {
+    response = await fetchApi(`${NOTES_URL}/${noteId}/tags/${tagId}`, { method });
+  } catch {
+    return { ok: false, message: `Could not ${action} the tag. Is the server running?` };
+  }
+
+  if (response.ok) {
+    return { ok: true, note: await response.json() };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, message: "Your session has expired. Please log in again." };
+  }
+
+  // 404 means either the note or the tag does not exist any more, the backend message says which one.
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please refresh the list.");
+    return { ok: false, message: `Could not ${action} the tag: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

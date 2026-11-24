@@ -15,6 +15,7 @@ import {
   moveKanbanCard,
   removeTagFromKanbanCard,
   updateKanbanCardDescription,
+  updateKanbanCardPriority,
   updateKanbanCardTitle,
   type CreateKanbanCardResult,
   type MoveKanbanCardResult,
@@ -22,6 +23,7 @@ import {
   type UpdateKanbanCardResult,
 } from "@/lib/api/kanbanCards";
 import { getTags, type GetTagsResult } from "@/lib/api/tags";
+import type { KanbanCardPriority } from "@/lib/types";
 
 // Runs on the server so the auth cookie can be read and the backend URL stays hidden from the browser.
 export async function createKanbanColumnAction(
@@ -104,6 +106,14 @@ export async function updateKanbanCardDescriptionAction(
 ): Promise<UpdateKanbanCardResult> {
   // An empty description is sent as null, the same as "no description".
   return updateKanbanCardDescription(cardId, description.trim() || null);
+}
+
+// null removes the priority from the card.
+export async function updateKanbanCardPriorityAction(
+  cardId: number,
+  priority: KanbanCardPriority | null,
+): Promise<UpdateKanbanCardResult> {
+  return updateKanbanCardPriority(cardId, priority);
 }
 
 // The user's tags, offered in the card details dialog so they can be added to a card.

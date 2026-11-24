@@ -77,3 +77,46 @@ export async function refreshJwtToken(refreshToken: string): Promise<RefreshToke
 
   return { ok: false, reason: "error", message: "Something went wrong on the server. Please try again later." };
 }
+
+export type RegisterResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
+// POST /core-service/register with email and password as form parameters.
+// The backend sends an activation link to the email address, the account can be used after it was opened.
+export async function register(email: string, password: string): Promise<RegisterResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/core-service/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `email=${encodeURIComponent(email)}&password=${encodeURIComponent(password)}`,
+    });
+  } catch {
+    return { ok: false, message: "Could not reach the server. Is it running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  // 409 = the account is already active, 422 = the password is too weak. The backend answers with a plain text reason.
+  if (response.status >= 400 && response.status < 500) {
+    return { ok: false, message: await readPlainTextError(response, "Please check the entered data.") };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+// Register and sendActivationMail answer errors with a plain text body instead of { "message": "..." }.
+export async function readPlainTextError(response: Response, fallback: string): Promise<string> {
+  try {
+    const text = (await response.text()).trim();
+    if (text !== "") {
+      return text;
+    }
+  } catch {
+    // Body could not be read.
+  }
+  return fallback;
+}
