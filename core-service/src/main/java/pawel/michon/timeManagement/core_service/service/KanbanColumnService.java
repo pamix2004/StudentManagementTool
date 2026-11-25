@@ -9,8 +9,10 @@ import pawel.michon.timeManagement.core_service.dto.AddKanbanColumnDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnPositionDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnTitleDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
+import pawel.michon.timeManagement.core_service.entity.KanbanCard;
 import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
 import pawel.michon.timeManagement.core_service.entity.User;
+import pawel.michon.timeManagement.core_service.repository.KanbanCardRepository;
 import pawel.michon.timeManagement.core_service.repository.KanbanColumnRepository;
 import pawel.michon.timeManagement.core_service.repository.KanbanRepository;
 import pawel.michon.timeManagement.core_service.util.FractionalIndexUtils;
@@ -27,6 +29,9 @@ public class KanbanColumnService {
 
     @Autowired
     KanbanRepository kanbanRepository;
+
+    @Autowired
+    KanbanCardRepository kanbanCardRepository;
 
     @Autowired
     UserUtility userUtility;
@@ -132,6 +137,24 @@ public class KanbanColumnService {
 
         column.setTitle(titleDto.title().trim());
         return kanbanColumnRepository.save(column);
+    }
+
+    /**
+     * Deletes a column together with all of its cards (archived ones too). The tags themselves are kept.
+     * */
+    @Transactional
+    public void deleteKanbanColumn(Integer userId, Long columnId){
+        User user = userUtility.getUserOrThrow(userId);
+
+        //The same 404 for a missing column and someone else's column, so nobody can probe ids of other users
+        KanbanColumn column = kanbanColumnRepository.findByIdAndKanbanUser(columnId, user).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Kanban column not found or you don't have access to it"));
+
+        //The cards are deleted through JPA first, so CascadeType.REMOVE on cardTags also deletes their rows in
+        //kanban_cards_tags. This way it does not depend on the foreign keys in the database having ON DELETE CASCADE
+        List<KanbanCard> cards = kanbanCardRepository.findByKanbanColumn(column);
+        kanbanCardRepository.deleteAll(cards);
+        kanbanColumnRepository.delete(column);
     }
 
 

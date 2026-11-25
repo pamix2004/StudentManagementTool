@@ -3,13 +3,15 @@
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { KanbanCard, KanbanCardPriority, Tag } from "@/lib/types";
 import type { GetTagsResult } from "@/lib/api/tags";
-import type { UpdateKanbanCardResult } from "@/lib/api/kanbanCards";
+import type { DeleteKanbanCardResult, UpdateKanbanCardResult } from "@/lib/api/kanbanCards";
 import Modal from "@/components/ui/Modal";
-import { PRIORITY_BADGE, formatDeadline } from "@/components/features/KanbanCardView";
+import { PRIORITY_BADGE, formatDeadline, isDeadlinePassed } from "@/components/features/KanbanCardView";
 import {
   addTagToKanbanCardAction,
+  deleteKanbanCardAction,
   getTagsAction,
   removeTagFromKanbanCardAction,
+  updateKanbanCardDeadlineAction,
   updateKanbanCardDescriptionAction,
   updateKanbanCardPriorityAction,
   updateKanbanCardTitleAction,
@@ -20,26 +22,41 @@ export type KanbanCardTextChanges = { title?: string; description?: string | nul
 // The choices shown in the "Priority" row, null means "no priority".
 const PRIORITY_CHOICES: (KanbanCardPriority | null)[] = [null, "low", "medium", "high"];
 
+// The datetime-local input works with "2026-11-05T18:00", the backend sends "2026-11-05T18:00:00".
+// An empty string means "no deadline" in the input.
+function deadlineToInputValue(deadline: string | null): string {
+  if (deadline === null) {
+    return "";
+  }
+  return deadline.slice(0, 16);
+}
+
 // The whole card in a dialog: full title and description, which the board shortens.
 // Clicking the title or the description edits it in place, like a note on the notes page.
-// The priority and the tags are changed here too.
+// The deadline, the priority and the tags are changed here too, and the card can be deleted.
 export default function KanbanCardDetails({
   card,
   columnTitle,
   onTextChange,
+  onDeadlineChange,
   onPriorityChange,
   onAddTag,
   onRemoveTag,
+  onDeleted,
   onClose,
 }: {
   card: KanbanCard;
   columnTitle: string | null;
   onTextChange: (cardId: number, changes: KanbanCardTextChanges) => void;
+  // Changes the deadline of the card on the page (null removes it). The dialog saves the change in the backend itself.
+  onDeadlineChange: (cardId: number, deadline: string | null) => void;
   // Changes the priority of the card on the page. The dialog saves the change in the backend itself.
   onPriorityChange: (cardId: number, priority: KanbanCardPriority | null) => void;
   // Change one tag of the card on the page. The dialog saves the change in the backend itself.
   onAddTag: (cardId: number, tag: Tag) => void;
   onRemoveTag: (cardId: number, tagId: number) => void;
+  // Called after the backend deleted the card. The parent removes it from the board and closes the dialog.
+  onDeleted: (cardId: number) => void;
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState<"title" | "description" | null>(null);
@@ -54,6 +71,15 @@ export default function KanbanCardDetails({
   // True while a new priority is being saved. The buttons are disabled then, so a failed request
   // can always restore the priority the card had before.
   const [savingPriority, setSavingPriority] = useState(false);
+  // The value in the deadline field. It is saved only with the "Save" button, because the field
+  // reports a change after every typed part of the date and each of them would be a request otherwise.
+  const [deadlineDraft, setDeadlineDraft] = useState(deadlineToInputValue(card.deadline));
+  // True while a new deadline is being saved, like savingPriority.
+  const [savingDeadline, setSavingDeadline] = useState(false);
+  // True after the trash button was clicked: the dialog asks "Delete this card?" instead of showing the details.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // True while the delete request is running, so it is not sent twice.
+  const [deleting, setDeleting] = useState(false);
 
   // Loads the user's tags once when the dialog opens, so tags created in the meantime are included.
   // The empty dependency list means it does not run again while the dialog stays open.
@@ -188,6 +214,47 @@ export default function KanbanCardDetails({
     setSavingPriority(false);
   }
 
+  // Like the priority, the new deadline is shown right away and saved in the background.
+  // newDeadline is e.g. "2026-11-05T18:00:00", null removes the deadline.
+  async function saveDeadline(newDeadline: string | null) {
+    if (savingDeadline || newDeadline === card.deadline) {
+      return;
+    }
+
+    const oldDeadline = card.deadline;
+    setError(null);
+    setSavingDeadline(true);
+    onDeadlineChange(card.id, newDeadline);
+
+    let result: UpdateKanbanCardResult;
+    try {
+      result = await updateKanbanCardDeadlineAction(card.id, newDeadline);
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not save the deadline. Please try again." };
+    }
+    if (!result.ok) {
+      setError(`${result.message} The previous deadline was restored.`);
+      onDeadlineChange(card.id, oldDeadline);
+      setDeadlineDraft(deadlineToInputValue(oldDeadline));
+    }
+    setSavingDeadline(false);
+  }
+
+  function handleSaveDeadline() {
+    // The field is empty while the date is not fully entered, "Remove" is used to remove the deadline.
+    if (deadlineDraft === "") {
+      return;
+    }
+    // The backend LocalDateTime also expects seconds.
+    saveDeadline(`${deadlineDraft}:00`);
+  }
+
+  function handleRemoveDeadline() {
+    setDeadlineDraft("");
+    saveDeadline(null);
+  }
+
   // Like the title, the tag is shown right away and saved in the background.
   // If saving fails, only this one tag is put back the way it was.
   async function handleAddTag(tag: Tag) {
@@ -210,6 +277,99 @@ export default function KanbanCardDetails({
       setError(result.message);
       onAddTag(card.id, tag);
     }
+  }
+
+  function handleStartDelete() {
+    setError(null);
+    setConfirmingDelete(true);
+  }
+
+  function handleCancelDelete() {
+    setError(null);
+    setConfirmingDelete(false);
+  }
+
+  // Unlike the title or the tags, the card is removed from the board only after the backend deleted it,
+  // because a deleted card cannot be put back if the request fails.
+  async function handleDelete(): Promise<void> {
+    if (deleting) {
+      return;
+    }
+
+    setDeleting(true);
+    setError(null);
+    let result: DeleteKanbanCardResult;
+    try {
+      result = await deleteKanbanCardAction(card.id);
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not delete the card. Please try again." };
+    }
+
+    if (!result.ok) {
+      setError(result.message);
+      setDeleting(false);
+      return;
+    }
+    // The parent removes the card and closes this dialog, so "deleting" stays true until then.
+    onDeleted(card.id);
+  }
+
+  // The confirmation is shown inside the same dialog instead of the details. Both returns start
+  // with <Modal>, so React keeps the same open dialog and only swaps what is inside it.
+  if (confirmingDelete) {
+    let deleteLabel: string;
+    if (deleting) {
+      deleteLabel = "Deleting...";
+    } else {
+      deleteLabel = "Delete card";
+    }
+
+    let deleteErrorMessage = null;
+    if (error !== null) {
+      deleteErrorMessage = (
+        <p role="alert" className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
+          {error}
+        </p>
+      );
+    }
+
+    return (
+      <Modal titleId={titleId} onClose={onClose}>
+        <div className="flex flex-col gap-3">
+          <h2 id={titleId} className="text-lg font-semibold text-stone-800">
+            Delete card
+          </h2>
+
+          {deleteErrorMessage}
+
+          <p className="wrap-break-word text-sm text-stone-600">
+            Delete <span className="font-medium text-stone-800">{card.title}</span>? This cannot be undone.
+          </p>
+
+          <div className="flex justify-end gap-2">
+            {/* autoFocus moves the keyboard focus here, because the trash button that had it is gone now. */}
+            <button
+              type="button"
+              onClick={handleCancelDelete}
+              disabled={deleting}
+              autoFocus
+              className="rounded-md border border-peach bg-cream px-3 py-1.5 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className="rounded-md bg-accent px-3 py-1.5 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {deleteLabel}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    );
   }
 
   const tags = card.tags;
@@ -333,6 +493,34 @@ export default function KanbanCardDetails({
   const fieldClass =
     "w-full rounded border border-accent bg-cream px-2 py-1 text-stone-800 focus:outline-none";
 
+  // The text next to the column name. An overdue deadline is shown in red, like the card on the board.
+  // The dialog is only opened by a click, so it never renders on the server and can read the time directly.
+  let deadlineInfo = null;
+  if (card.deadline !== null) {
+    if (isDeadlinePassed(card.deadline, new Date())) {
+      deadlineInfo = <span className="font-medium text-red-700">Overdue: {formatDeadline(card.deadline)}</span>;
+    } else {
+      deadlineInfo = <span>Due {formatDeadline(card.deadline)}</span>;
+    }
+  }
+
+  // "Save" is only active when a full date was entered and it differs from the saved deadline.
+  const deadlineChanged = deadlineDraft !== "" && deadlineDraft !== deadlineToInputValue(card.deadline);
+
+  let removeDeadlineButton = null;
+  if (card.deadline !== null) {
+    removeDeadlineButton = (
+      <button
+        type="button"
+        onClick={handleRemoveDeadline}
+        disabled={savingDeadline}
+        className="rounded-md border border-peach bg-cream px-2.5 py-1 text-sm text-stone-600 transition-colors duration-200 hover:bg-peach hover:text-stone-800 disabled:cursor-wait disabled:opacity-60"
+      >
+        Remove
+      </button>
+    );
+  }
+
   return (
     <Modal titleId={titleId} onClose={onClose}>
       {error && (
@@ -367,18 +555,45 @@ export default function KanbanCardDetails({
             {card.title}
           </h2>
         )}
-        <button
-          type="button"
-          onClick={onClose}
-          className="shrink-0 rounded-md border border-peach bg-sand px-2.5 py-1 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach"
-        >
-          Close
-        </button>
+        {/* Delete and Close sit together on the right, with the same height. */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="Delete card"
+            title="Delete card"
+            className="rounded-md border border-peach bg-sand p-1.5 text-stone-600 transition-colors duration-200 hover:border-red-700/40 hover:bg-red-500/10 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-accent"
+            onClick={handleStartDelete}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="h-4 w-4"
+            >
+              <path d="M3 6h18" />            {/* pokrywa kosza */}
+              <path d="M8 6V4h8v2" />         {/* uchwyt */}
+              <path d="M19 6l-1 14H6L5 6" />  {/* korpus */}
+              <path d="M10 11v6" />           {/* lewa pionowa kreska */}
+              <path d="M14 11v6" />           {/* prawa pionowa kreska */}
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md border border-peach bg-sand px-2.5 py-1 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach"
+          >
+            Close
+          </button>
+        </div>
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-stone-600">
         {columnTitle && <span>In {columnTitle}</span>}
-        {card.deadline && <span>Due {formatDeadline(card.deadline)}</span>}
+        {deadlineInfo}
       </div>
 
       <div className="mt-4">
@@ -413,6 +628,31 @@ export default function KanbanCardDetails({
             )}
           </div>
         )}
+      </div>
+
+      <div className="mt-4 flex flex-col gap-1">
+        <label htmlFor={`kanban-card-${card.id}-deadline`} className="text-sm text-stone-600">
+          Deadline
+        </label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            id={`kanban-card-${card.id}-deadline`}
+            type="datetime-local"
+            value={deadlineDraft}
+            onChange={(e) => setDeadlineDraft(e.target.value)}
+            disabled={savingDeadline}
+            className="rounded border border-peach bg-cream px-2 py-1 text-sm text-stone-800 transition-colors duration-200 focus:border-accent focus:outline-none disabled:opacity-60"
+          />
+          <button
+            type="button"
+            onClick={handleSaveDeadline}
+            disabled={!deadlineChanged || savingDeadline}
+            className="rounded-md bg-accent px-2.5 py-1 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Save
+          </button>
+          {removeDeadlineButton}
+        </div>
       </div>
 
       <div className="mt-4 flex flex-col gap-1">

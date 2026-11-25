@@ -48,4 +48,11 @@ public class KanbanColumnController {
         KanbanColumn column = kanbanColumnService.updateKanbanColumnTitle(userId, columnId, titleDto);
         return new ResponseEntity<>(kanbanColumnMapper.KanbanToDto(column), HttpStatus.OK);
     }
+
+    //Called after the user confirms deleting a column. All cards of the column are deleted with it
+    @DeleteMapping("/{columnId}")
+    public ResponseEntity<Void> deleteKanbanColumn(@RequestHeader("x-user-id") Integer userId, @PathVariable("columnId") Long columnId){
+        kanbanColumnService.deleteKanbanColumn(userId, columnId);
+        return ResponseEntity.noContent().build();
+    }
 }

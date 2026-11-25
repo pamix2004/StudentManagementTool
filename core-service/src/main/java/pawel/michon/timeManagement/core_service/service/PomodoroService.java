@@ -45,8 +45,13 @@ public class PomodoroService {
     @Transactional
     public PomodoroTimer startSession(Integer userId, StartPomodoroDto startDto) {
         Integer durationMinutes = null;
+        PomodoroTimerKind kind = null;
         if (startDto != null) {
             durationMinutes = startDto.durationMinutes();
+            kind = startDto.kind();
+        }
+        if (kind == null) {
+            kind = PomodoroTimerKind.FOCUS;
         }
         if (durationMinutes == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Session length is missing");
@@ -67,8 +72,7 @@ public class PomodoroService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A Pomodoro session is already running");
         }
 
-        //Only focus sessions are supported for now
-        timer.setKind(PomodoroTimerKind.FOCUS);
+        timer.setKind(kind);
         timer.setStatus(PomodoroTimerStatus.RUNNING);
         //Whole seconds, because JavaScript Date only reads up to 3 fractional digits
         timer.setExpiresAt(now.plus(Duration.ofMinutes(durationMinutes)).truncatedTo(ChronoUnit.SECONDS));
@@ -123,6 +127,24 @@ public class PomodoroService {
 
         //expiresAt is kept, so it is still visible when the session ended
         timer.setStatus(PomodoroTimerStatus.ACKNOWLEDGED);
+        return pomodoroTimerRepository.save(timer);
+    }
+
+    /**
+     * Cancels the session before it finished, e.g. "Reset" in the Android app. Works while running, paused or finished.
+     * Unlike acknowledgeSession, expiresAt is cleared, so other devices can tell a cancelled session (expires_at null)
+     * from one whose alarm was stopped (expires_at kept). Calling it again is fine.
+     * */
+    @Transactional
+    public PomodoroTimer resetSession(Integer userId) {
+        PomodoroTimer timer = getTimerOrThrow(userId);
+        if (timer.getStatus() == PomodoroTimerStatus.ACKNOWLEDGED) {
+            return timer;
+        }
+
+        timer.setStatus(PomodoroTimerStatus.ACKNOWLEDGED);
+        timer.setExpiresAt(null);
+        timer.setRemainingMs(null);
         return pomodoroTimerRepository.save(timer);
     }
 

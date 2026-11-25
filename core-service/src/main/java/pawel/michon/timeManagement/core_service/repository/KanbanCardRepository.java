@@ -22,6 +22,9 @@ public interface KanbanCardRepository extends JpaRepository<KanbanCard, Long> {
     @EntityGraph(attributePaths = {"cardTags", "cardTags.tag"})
     List<KanbanCard> findByKanbanColumnKanbanAndArchivedFalse(Kanban kanban);
 
+    //All cards of a whole board, archived ones too. Used when the board is deleted
+    List<KanbanCard> findByKanbanColumnKanban(Kanban kanban);
+
     long countByKanbanColumn(KanbanColumn kanbanColumn);
 
     boolean existsByKanbanColumnAndPosition(KanbanColumn kanbanColumn, String position);

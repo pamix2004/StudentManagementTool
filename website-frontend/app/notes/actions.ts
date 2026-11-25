@@ -3,11 +3,13 @@
 import {
   addTagToNote,
   createNote,
+  deleteNote,
   removeTagFromNote,
   updateNoteBody,
   updateNotePosition,
   updateNoteTitle,
   type CreateNoteResult,
+  type DeleteNoteResult,
   type UpdateNoteResult,
   type UpdateNotePositionResult,
 } from "@/lib/api/notes";
@@ -61,4 +63,8 @@ export async function addTagToNoteAction(noteId: number, tagId: number): Promise
 
 export async function removeTagFromNoteAction(noteId: number, tagId: number): Promise<UpdateNoteResult> {
   return removeTagFromNote(noteId, tagId);
+}
+
+export async function deleteNoteAction(noteId: number): Promise<DeleteNoteResult> {
+  return deleteNote(noteId);
 }

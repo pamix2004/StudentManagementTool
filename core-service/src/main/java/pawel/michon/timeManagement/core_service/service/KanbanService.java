@@ -7,7 +7,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
+import pawel.michon.timeManagement.core_service.entity.KanbanCard;
+import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
 import pawel.michon.timeManagement.core_service.entity.User;
+import pawel.michon.timeManagement.core_service.repository.KanbanCardRepository;
+import pawel.michon.timeManagement.core_service.repository.KanbanColumnRepository;
 import pawel.michon.timeManagement.core_service.repository.KanbanRepository;
 import pawel.michon.timeManagement.core_service.util.KanbanUtility;
 import pawel.michon.timeManagement.core_service.util.UserUtility;
@@ -23,6 +27,10 @@ public class KanbanService {
     KanbanRepository kanbanRepository;
     @Autowired
     KanbanUtility kanbanUtility;
+    @Autowired
+    KanbanColumnRepository kanbanColumnRepository;
+    @Autowired
+    KanbanCardRepository kanbanCardRepository;
 
     public List<Kanban> getKanbanBoards(int userId){
         User user =  userUtility.getUserOrThrow(userId);
@@ -56,6 +64,9 @@ public class KanbanService {
         return kanbanRepository.save(newKanban);
     }
 
+    /**
+     * Deletes a board together with all of its columns and cards (archived ones too). The tags themselves are kept.
+     * */
     @Transactional
     public void deleteKanbanBoard(Integer userId, int kanbanId) {
 
@@ -65,9 +76,18 @@ public class KanbanService {
         if(!kanbanBoard.isPresent()){
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "You don't have access to the kanban board that you want to delete");
         }
+        Kanban kanban = kanbanBoard.get();
 
+        //Deleted from the bottom up: cards, then columns, then the board, so no foreign key points to a deleted row.
+        //The cards are deleted through JPA, so CascadeType.REMOVE on cardTags also deletes their rows in kanban_cards_tags.
+        //This way it does not depend on the foreign keys in the database having ON DELETE CASCADE
+        List<KanbanCard> cards = kanbanCardRepository.findByKanbanColumnKanban(kanban);
+        kanbanCardRepository.deleteAll(cards);
 
-        kanbanRepository.delete(kanbanBoard.get());
+        List<KanbanColumn> columns = kanbanColumnRepository.findByKanban(kanban);
+        kanbanColumnRepository.deleteAll(columns);
+
+        kanbanRepository.delete(kanban);
     }
 
     @Transactional

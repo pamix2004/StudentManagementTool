@@ -223,6 +223,22 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
       const newPomodoro: PomodoroDto = JSON.parse(event.data);
       const current = pomodoroRef.current;
 
+      // The session was reset on another device (e.g. "Reset" in the Android app): ACKNOWLEDGED without an end time.
+      // A tab showing a running or paused session goes back to the start form.
+      if (newPomodoro.status === "ACKNOWLEDGED" && newPomodoro.expires_at === null) {
+        if (current === null) {
+          return;
+        }
+        // Clearing the session ends the worker effect above, and its cleanup stops the sound.
+        setAlarmRinging(false);
+        setSoundBlocked(false);
+        setError(null);
+        setShowForm(false);
+        setMillisecondsLeft(null);
+        setPomodoro(null);
+        return;
+      }
+
       if (newPomodoro.status === "ACKNOWLEDGED") {
         // The alarm was stopped on some device. Only a tab that still shows that same session reacts,
         // a tab showing the start form or a newer session ignores it.
@@ -493,7 +509,12 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     timeText = formatTime(millisecondsLeft);
     if (millisecondsLeft > 0) {
       const endTime = new Date(runningExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      statusText = `Focus time. Ends at ${endTime}.`;
+      // Breaks are only started in the Android app, the website shows them like any other session.
+      let kindText = "Focus time";
+      if (pomodoro.kind === "BREAK") {
+        kindText = "Break";
+      }
+      statusText = `${kindText}. Ends at ${endTime}.`;
     } else {
       statusText = "Session finished.";
     }

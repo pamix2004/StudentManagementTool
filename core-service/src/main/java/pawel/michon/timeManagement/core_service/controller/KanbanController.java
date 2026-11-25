@@ -43,16 +43,18 @@ public class KanbanController {
         return new ResponseEntity<>(kanbanDto,HttpStatus.OK);
     }
 
-    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<String> addKanbanBoard(@RequestHeader("x-user-id") Integer userId,@RequestBody AddKanbanDto kanbanDto) {
-        kanbanService.addKanbanBoard(userId,kanbanDto);
-        return new ResponseEntity<>("Added kanban board", HttpStatus.CREATED);
+    //Answers with the created board, so the client gets its id and can show it in the list right away
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<KanbanDto> addKanbanBoard(@RequestHeader("x-user-id") Integer userId,@RequestBody AddKanbanDto kanbanDto) {
+        Kanban kanban = kanbanService.addKanbanBoard(userId,kanbanDto);
+        return new ResponseEntity<>(kanbanMapper.kanbanToDto(kanban), HttpStatus.CREATED);
     }
 
+    //Deletes the board together with all of its columns and cards. 204, because there is nothing to send back
     @DeleteMapping("/{id}")
-    public ResponseEntity<String> deleteKanbanBoard(@RequestHeader("x-user-id") Integer userId,@PathVariable("id") int kanbanId){
+    public ResponseEntity<Void> deleteKanbanBoard(@RequestHeader("x-user-id") Integer userId,@PathVariable("id") int kanbanId){
         kanbanService.deleteKanbanBoard(userId,kanbanId);
-        return new ResponseEntity<>("Successfully deleted",HttpStatus.OK);
+        return ResponseEntity.noContent().build();
     }
 
     // PATCH /core-service/kanban/{id}/title/{title}

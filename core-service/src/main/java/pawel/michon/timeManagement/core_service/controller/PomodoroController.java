@@ -96,6 +96,14 @@ public class PomodoroController {
         return respondAndNotify(userId, timer, PomodoroEventType.STOPPED);
     }
 
+    //Called when the user cancels a running or paused session. Returns the timer with status ACKNOWLEDGED
+    //and no end time. Other devices go back to their start form
+    @PostMapping(value = "/reset", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PomodoroDto> resetPomodoro(@RequestHeader("x-user-id") Integer userId) {
+        PomodoroTimer timer = pomodoroService.resetSession(userId);
+        return respondAndNotify(userId, timer, PomodoroEventType.RESET);
+    }
+
     //Runs after the service method returned, i.e. after its transaction was committed,
     //so other devices never get a state that could still be rolled back
     private ResponseEntity<PomodoroDto> respondAndNotify(Integer userId, PomodoroTimer timer, PomodoroEventType eventType) {

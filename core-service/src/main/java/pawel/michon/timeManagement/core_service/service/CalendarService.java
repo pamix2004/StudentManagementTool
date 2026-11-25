@@ -124,6 +124,20 @@ public class CalendarService {
     }
 
     /**
+     * Deletes an event for good. The tags themselves are kept, only their connection to this event is removed.
+     * */
+    @Transactional
+    public void deleteEvent(int userId, long eventId){
+        User user = userUtility.getUserOrThrow(userId);
+        CalendarEvent event = getEventOfUserOrThrow(eventId, user);
+
+        //eventTags has no cascade, so the rows in calendar_events_tags are deleted first,
+        //otherwise their foreign key would not let the event be deleted
+        calendarEventTagRepository.deleteByCalendarEventId(event.getId());
+        calendarEventRepository.delete(event);
+    }
+
+    /**
      * Attaches one of the user's tags to an event (adds a row to calendar_events_tags).
      * If the tag is already attached nothing changes, so sending the same request twice is not an error.
      * */

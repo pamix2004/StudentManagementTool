@@ -67,7 +67,7 @@ export type KanbanCard = {
 export type PomodoroDto = {
   kind: "FOCUS" | "BREAK";
   status: "RUNNING" | "PAUSED" | "ACKNOWLEDGED";
-  // Set only while RUNNING (and kept after an acknowledge). An Instant with a time zone, e.g. "2026-11-05T14:07:00Z".
+  // Set only while RUNNING (kept after an acknowledge, cleared by a reset). An Instant with a time zone, e.g. "2026-11-05T14:07:00Z".
   expires_at: string | null;
   // Set only while PAUSED: how much time was left when the session was paused.
   remaining_ms: number | null;

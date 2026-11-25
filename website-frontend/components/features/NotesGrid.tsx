@@ -202,6 +202,21 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
     });
   }
 
+  // Called by the details dialog after the backend deleted the note: removes it from the grid
+  // and closes the dialog, which would otherwise show a note that no longer exists.
+  function handleNoteDeleted(noteId: number): void {
+    setOrderedNotes(function (current: Note[]): Note[] {
+      const remainingNotes: Note[] = [];
+      for (const note of current) {
+        if (note.id !== noteId) {
+          remainingNotes.push(note);
+        }
+      }
+      return remainingNotes;
+    });
+    setOpenNoteId(null);
+  }
+
   function findOpenNote(): Note | null {
     if (openNoteId === null) {
       return null;
@@ -224,6 +239,7 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
         onTextChange={handleTextChange}
         onAddTag={handleAddNoteTag}
         onRemoveTag={handleRemoveNoteTag}
+        onDeleted={handleNoteDeleted}
         onClose={() => setOpenNoteId(null)}
       />
     );

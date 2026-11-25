@@ -9,9 +9,7 @@ const navLinks = [
   { href: "/tags", label: "Tags" },
   { href: "/flashcards", label: "Flashcards" },
   { href: "/statistics", label: "Statistics" },
-  { href: "/test", label: "Test API" },
   { href: "/calendar", label: "Calendar" },
-  { href: "/testForAuthenticatedUser", label: "Test Auth API" },
 ];
 
 async function UserStatus() {
@@ -22,18 +20,15 @@ async function UserStatus() {
 
   if (cookieStore.has("refresh_token")) {
     return (
-      <div className="flex items-center gap-3">
-        <span className="text-stone-800">Hello!</span>
-        {/* Plain form POST (no Server Action) so logout triggers a full page load, see app/logout/route.ts. */}
-        <form method="post" action="/logout">
-          <button
-            type="submit"
-            className="rounded-md border border-peach px-3 py-1.5 text-stone-800 transition-colors duration-200 hover:bg-peach"
-          >
-            Log out
-          </button>
-        </form>
-      </div>
+      // Plain form POST (no Server Action) so logout triggers a full page load, see app/logout/route.ts.
+      <form method="post" action="/logout">
+        <button
+          type="submit"
+          className="rounded-md border border-peach px-3 py-1.5 text-stone-800 transition-colors duration-200 hover:bg-peach"
+        >
+          Log out
+        </button>
+      </form>
     );
   }
 

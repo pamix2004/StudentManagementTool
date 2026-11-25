@@ -27,10 +27,13 @@ export default function PomodoroScreen() {
     remainingMs,
     notificationsAllowed,
     syncError,
+    actionError,
+    clearActionError,
     start,
     pause,
     resume,
     acknowledge,
+    reset,
   } = usePomodoro();
 
   // The kind chosen on the setup view. While a timer exists, the timer's own kind is shown.
@@ -86,7 +89,7 @@ export default function PomodoroScreen() {
     if (timer !== null) {
       setSelectedKind(timer.kind);
     }
-    acknowledge();
+    reset();
   }
 
   return (
@@ -108,6 +111,7 @@ export default function PomodoroScreen() {
                   onPress={() => {
                     setSelectedKind(option);
                     setError(null);
+                    clearActionError();
                   }}
                 >
                   <Text style={[styles.switcherText, isSelected && styles.switcherTextSelected]}>
@@ -145,7 +149,7 @@ export default function PomodoroScreen() {
 
         {isIdle && kind === "BREAK" && <Text style={styles.message}>A short {BREAK_MINUTES} minute break.</Text>}
 
-        {error && <Text style={styles.error}>{error}</Text>}
+        {(error ?? actionError) && <Text style={styles.error}>{error ?? actionError}</Text>}
 
         {phase === "FINISHED" && (
           <Text style={styles.message}>

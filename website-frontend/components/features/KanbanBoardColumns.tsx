@@ -31,6 +31,8 @@ import type { KanbanCard, KanbanCardPriority, KanbanColumn, Tag } from "@/lib/ty
 import { KanbanCardView, SortableKanbanCard, cardDndId } from "@/components/features/KanbanCardView";
 import AddKanbanCardForm from "@/components/features/AddKanbanCardForm";
 import KanbanCardDetails, { type KanbanCardTextChanges } from "@/components/features/KanbanCardDetails";
+import DeleteKanbanColumnModal from "@/components/features/DeleteKanbanColumnModal";
+import TrashIcon from "@/components/ui/TrashIcon";
 import {
   createKanbanColumnAction,
   updateKanbanColumnPositionAction,
@@ -72,12 +74,15 @@ function SortableColumn({
   onRenamed,
   onCardAdded,
   onCardOpen,
+  onDeleteClick,
 }: {
   column: KanbanColumn;
   cards: KanbanCard[];
   onRenamed: (columnId: number, title: string) => void;
   onCardAdded: (card: KanbanCard) => void;
   onCardOpen: (cardId: number) => void;
+  // Opens the "Delete column" dialog. The board shows it, outside the columns.
+  onDeleteClick: (columnId: number) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(column.title);
@@ -194,6 +199,15 @@ function SortableColumn({
             >
               Rename
             </button>
+            <button
+              type="button"
+              onClick={() => onDeleteClick(column.id)}
+              aria-label={`Delete column ${column.title}`}
+              title="Delete column"
+              className="rounded p-1 text-stone-500 transition-colors duration-200 hover:bg-red-500/10 hover:text-red-700"
+            >
+              <TrashIcon className="h-3.5 w-3.5" />
+            </button>
             {/* The fractional index key the column is sorted by, e.g. "a0". */}
             <span title="Position" className="font-mono text-xs text-stone-500">
               {column.position}
@@ -240,6 +254,8 @@ export default function KanbanBoardColumns({
   const cardsBeforeDrag = useRef<KanbanCard[]>([]);
   // The card shown in the details dialog. Only the id is kept, so the dialog always shows the current card.
   const [openCardId, setOpenCardId] = useState<number | null>(null);
+  // The column shown in the "Delete column" dialog, null while the dialog is closed.
+  const [deletingColumnId, setDeletingColumnId] = useState<number | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -454,6 +470,21 @@ export default function KanbanBoardColumns({
     setCards((current) => current.map((c) => (c.id === cardId ? { ...c, ...changes } : c)));
   }
 
+  // Only the deadline is replaced, so a column or position changed by a drag in the meantime is kept.
+  function handleCardDeadlineChange(cardId: number, deadline: string | null) {
+    setCards(function (current: KanbanCard[]): KanbanCard[] {
+      const updatedCards: KanbanCard[] = [];
+      for (const card of current) {
+        if (card.id === cardId) {
+          updatedCards.push({ ...card, deadline: deadline });
+        } else {
+          updatedCards.push(card);
+        }
+      }
+      return updatedCards;
+    });
+  }
+
   // Only the priority is replaced, so a column or position changed by a drag in the meantime is kept.
   function handleCardPriorityChange(cardId: number, priority: KanbanCardPriority | null) {
     setCards(function (current: KanbanCard[]): KanbanCard[] {
@@ -523,6 +554,75 @@ export default function KanbanBoardColumns({
     setCards((current) => [...current, card]);
   }
 
+  // Called by the details dialog after the backend deleted the card: removes it from the board
+  // and closes the dialog, which would otherwise show a card that no longer exists.
+  // setCards is given a function so it works on the newest cards, even if they changed in the meantime.
+  function handleCardDeleted(cardId: number) {
+    setCards(function (current: KanbanCard[]): KanbanCard[] {
+      const remainingCards: KanbanCard[] = [];
+      for (const card of current) {
+        if (card.id !== cardId) {
+          remainingCards.push(card);
+        }
+      }
+      return remainingCards;
+    });
+    setOpenCardId(null);
+  }
+
+  // Called by the "Delete column" dialog after the backend deleted the column.
+  // The backend deleted the column's cards too, so they are removed from the board as well.
+  function handleColumnDeleted(columnId: number) {
+    setOrderedColumns(function (current: KanbanColumn[]): KanbanColumn[] {
+      const remainingColumns: KanbanColumn[] = [];
+      for (const column of current) {
+        if (column.id !== columnId) {
+          remainingColumns.push(column);
+        }
+      }
+      return remainingColumns;
+    });
+    setCards(function (current: KanbanCard[]): KanbanCard[] {
+      const remainingCards: KanbanCard[] = [];
+      for (const card of current) {
+        if (card.kanbanColumnId !== columnId) {
+          remainingCards.push(card);
+        }
+      }
+      return remainingCards;
+    });
+    setDeletingColumnId(null);
+  }
+
+  // The dialog needs the column and the number of its cards.
+  let deleteColumnModal = null;
+  if (deletingColumnId !== null) {
+    let deletingColumn: KanbanColumn | null = null;
+    for (const column of orderedColumns) {
+      if (column.id === deletingColumnId) {
+        deletingColumn = column;
+      }
+    }
+
+    let deletingColumnCardCount = 0;
+    for (const card of cards) {
+      if (card.kanbanColumnId === deletingColumnId) {
+        deletingColumnCardCount = deletingColumnCardCount + 1;
+      }
+    }
+
+    if (deletingColumn !== null) {
+      deleteColumnModal = (
+        <DeleteKanbanColumnModal
+          column={deletingColumn}
+          cardCount={deletingColumnCardCount}
+          onDeleted={handleColumnDeleted}
+          onClose={() => setDeletingColumnId(null)}
+        />
+      );
+    }
+  }
+
   return (
     <>
       {orderError && (
@@ -549,6 +649,7 @@ export default function KanbanBoardColumns({
                 onRenamed={handleRenamed}
                 onCardAdded={handleCardAdded}
                 onCardOpen={setOpenCardId}
+                onDeleteClick={setDeletingColumnId}
               />
             ))}
 
@@ -607,12 +708,16 @@ export default function KanbanBoardColumns({
           card={openCard}
           columnTitle={orderedColumns.find((c) => c.id === openCard.kanbanColumnId)?.title ?? null}
           onTextChange={handleCardTextChange}
+          onDeadlineChange={handleCardDeadlineChange}
           onPriorityChange={handleCardPriorityChange}
           onAddTag={handleAddCardTag}
           onRemoveTag={handleRemoveCardTag}
+          onDeleted={handleCardDeleted}
           onClose={() => setOpenCardId(null)}
         />
       )}
+      {/* Also outside the columns, like the card details above. */}
+      {deleteColumnModal}
     </>
   );
 }

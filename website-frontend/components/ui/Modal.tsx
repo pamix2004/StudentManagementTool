@@ -8,12 +8,20 @@ export default function Modal({
   titleId,
   onClose,
   children,
+  customTailwind
 }: {
   // id of the heading inside children, so screen readers announce the dialog by its title.
   titleId: string;
   onClose: () => void;
   children: ReactNode;
+  // Optional extra Tailwind classes for the <dialog> element. Most dialogs do not pass any.
+  customTailwind?: string;
 }) {
+  let extraClasses = "";
+  if (customTailwind !== undefined) {
+    extraClasses = customTailwind;
+  }
+
   const dialogRef = useRef<HTMLDialogElement>(null);
   // Set when a press starts on the backdrop, so selecting text inside the dialog and
   // releasing the mouse outside of it does not close the dialog.
@@ -37,7 +45,7 @@ export default function Modal({
       onClick={(e) => {
         if (pressedOnBackdrop.current && e.target === e.currentTarget) onClose();
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-md border border-peach bg-cream p-0 text-stone-800 shadow-lg backdrop:bg-stone-900/30 motion-safe:animate-[modal-in_150ms_ease-out] motion-safe:backdrop:animate-[fade-in_150ms_ease-out]"
+      className={`${extraClasses} m-auto w-[calc(100%-2rem)] max-w-lg rounded-md border border-peach bg-cream p-0 text-stone-800 shadow-lg backdrop:bg-stone-900/30 motion-safe:animate-[modal-in_150ms_ease-out] motion-safe:backdrop:animate-[fade-in_150ms_ease-out]`}
     >
       <div className="max-h-[85dvh] overflow-y-auto p-4">{children}</div>
     </dialog>

@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanCardDto;
 import pawel.michon.timeManagement.core_service.dto.MoveKanbanCardDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardDeadlineDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardDescriptionDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardPriorityDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardTitleDto;
@@ -170,6 +171,31 @@ public class KanbanCardService {
         KanbanCard card = getCardOfUserOrThrow(userId, cardId);
         card.setPriority(priorityDto.priority());
         return kanbanCardRepository.save(card);
+    }
+
+    /**
+     * Replaces the deadline. Sending null removes it, the same as creating a card without a deadline.
+     * A deadline in the past is allowed, like when creating a card, the clients show such a card as overdue.
+     * */
+    @Transactional
+    public KanbanCard updateKanbanCardDeadline(Integer userId, Long cardId, UpdateKanbanCardDeadlineDto deadlineDto){
+        if(deadlineDto == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Deadline must be specified");
+
+        KanbanCard card = getCardOfUserOrThrow(userId, cardId);
+        card.setDeadline(deadlineDto.deadline());
+        return kanbanCardRepository.save(card);
+    }
+
+    /**
+     * Deletes a card for good. Its rows in kanban_cards_tags are deleted with it (CascadeType.REMOVE on cardTags),
+     * the tags themselves are kept, so they stay on the user's other cards and notes.
+     * */
+    @Transactional
+    public void deleteKanbanCard(Integer userId, Long cardId){
+        //Also checks that the user exists and owns the card
+        KanbanCard card = getCardOfUserOrThrow(userId, cardId);
+        kanbanCardRepository.delete(card);
     }
 
     /**

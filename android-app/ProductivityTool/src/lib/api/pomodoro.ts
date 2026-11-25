@@ -1,6 +1,6 @@
-import { fetchApi } from "@/lib/apiClient";
+import { fetchApi, readErrorMessage } from "@/lib/apiClient";
 import { API_URL } from "@/lib/config";
-import type { PomodoroTimer } from "@/lib/pomodoroTimer";
+import type { PomodoroKind, PomodoroTimer } from "@/lib/pomodoroTimer";
 import type { PomodoroDto } from "@/lib/types";
 
 const POMODORO_URL = `${API_URL}/core-service/pomodoro`;
@@ -8,6 +8,81 @@ const POMODORO_URL = `${API_URL}/core-service/pomodoro`;
 export type GetPomodoroResult =
   | { ok: true; timer: PomodoroTimer | null }
   | { ok: false; message: string };
+
+// Result of start / pause / resume / acknowledge / reset. conflict is true when the server rejected the action
+// because the timer is in a different state (e.g. it was changed on the website), so the phone should read it again.
+export type PomodoroActionResult =
+  | { ok: true; timer: PomodoroTimer }
+  | { ok: false; message: string; conflict: boolean };
+
+// POST /core-service/pomodoro with { "duration_minutes": 25, "kind": "FOCUS" }, returns PomodoroDto.
+// 409 when a session is still running.
+export function startPomodoroOnServer(kind: PomodoroKind, minutes: number): Promise<PomodoroActionResult> {
+  return sendAction("", "start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ duration_minutes: minutes, kind }),
+  });
+}
+
+// POST /core-service/pomodoro/pause, the server stores the time left. 409 when no session is running.
+export function pausePomodoroOnServer(): Promise<PomodoroActionResult> {
+  return sendAction("/pause", "pause", { method: "POST" });
+}
+
+// POST /core-service/pomodoro/resume, the server sets a new end time. 409 when no session is paused.
+export function resumePomodoroOnServer(): Promise<PomodoroActionResult> {
+  return sendAction("/resume", "resume", { method: "POST" });
+}
+
+// POST /core-service/pomodoro/acknowledge, "Done" after a finished session. Stops the alarm on the website too.
+// 409 when the session has not finished yet.
+export function acknowledgePomodoroOnServer(): Promise<PomodoroActionResult> {
+  return sendAction("/acknowledge", "finish", { method: "POST" });
+}
+
+// POST /core-service/pomodoro/reset, cancels a running or paused session on every device.
+export function resetPomodoroOnServer(): Promise<PomodoroActionResult> {
+  return sendAction("/reset", "reset", { method: "POST" });
+}
+
+async function sendAction(path: string, actionName: string, init: RequestInit): Promise<PomodoroActionResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(POMODORO_URL + path, init);
+  } catch {
+    return { ok: false, message: `Could not ${actionName} the timer. Is the server running?`, conflict: false };
+  }
+
+  if (response.ok) {
+    let timer: PomodoroTimer | null = null;
+    try {
+      timer = toPomodoroTimer(await response.json());
+    } catch {
+      // Not JSON, handled below.
+    }
+    if (timer === null) {
+      return { ok: false, message: "The server sent a timer that could not be read.", conflict: false };
+    }
+    return { ok: true, timer };
+  }
+
+  if (response.status === 409) {
+    const reason = await readErrorMessage(response, "The timer was changed on another device.");
+    return { ok: false, message: `Could not ${actionName} the timer: ${reason}`, conflict: true };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, message: "Your session has expired. Please log in again.", conflict: false };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "The request was rejected.");
+    return { ok: false, message: `Could not ${actionName} the timer: ${reason}`, conflict: false };
+  }
+
+  return { ok: false, message: `Could not ${actionName} the timer. Please try again later.`, conflict: false };
+}
 
 // GET /core-service/pomodoro returns 200 with the PomodoroDto of the logged in user,
 // or 204 when the user has never started a timer.

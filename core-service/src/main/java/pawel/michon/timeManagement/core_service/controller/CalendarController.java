@@ -59,6 +59,13 @@ public class CalendarController {
         return new ResponseEntity<>(calendarEventMapper.toDto(event), HttpStatus.OK);
     }
 
+    //Called when the user clicks "Delete" in the "Edit event" form and confirms
+    @DeleteMapping("/{eventId}")
+    public ResponseEntity<Void> deleteEvent(@RequestHeader("x-user-id") Integer userId, @PathVariable("eventId") Long eventId){
+        calendarService.deleteEvent(userId, eventId);
+        return ResponseEntity.noContent().build();
+    }
+
     //Called when the user picks one of their tags in the "Edit event" form. Returns the event with its new list of tags
     //PUT because calling it again with the same tag changes nothing
     @PutMapping(value = "/{eventId}/tags/{tagId}", produces = MediaType.APPLICATION_JSON_VALUE)

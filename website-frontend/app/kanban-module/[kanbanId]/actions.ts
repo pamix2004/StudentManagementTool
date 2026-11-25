@@ -1,10 +1,13 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import {
   createKanbanColumn,
+  deleteKanbanColumn,
   updateKanbanColumnPosition,
   updateKanbanColumnTitle,
   type CreateKanbanColumnResult,
+  type DeleteKanbanColumnResult,
   type UpdateKanbanColumnPositionResult,
   type UpdateKanbanColumnTitleResult,
 } from "@/lib/api/kanbanColumns";
@@ -12,12 +15,15 @@ import { updateKanbanBoardTitle, type UpdateKanbanBoardTitleResult } from "@/lib
 import {
   addTagToKanbanCard,
   createKanbanCard,
+  deleteKanbanCard,
   moveKanbanCard,
   removeTagFromKanbanCard,
+  updateKanbanCardDeadline,
   updateKanbanCardDescription,
   updateKanbanCardPriority,
   updateKanbanCardTitle,
   type CreateKanbanCardResult,
+  type DeleteKanbanCardResult,
   type MoveKanbanCardResult,
   type NewKanbanCard,
   type UpdateKanbanCardResult,
@@ -59,6 +65,10 @@ export async function updateKanbanColumnTitleAction(
   return updateKanbanColumnTitle(columnId, trimmedTitle);
 }
 
+export async function deleteKanbanColumnAction(columnId: number): Promise<DeleteKanbanColumnResult> {
+  return deleteKanbanColumn(columnId);
+}
+
 export async function updateKanbanBoardTitleAction(
   kanbanBoardId: number,
   title: string,
@@ -68,7 +78,12 @@ export async function updateKanbanBoardTitleAction(
     return { ok: false, message: "The board needs a title." };
   }
 
-  return updateKanbanBoardTitle(kanbanBoardId, trimmedTitle);
+  const result = await updateKanbanBoardTitle(kanbanBoardId, trimmedTitle);
+  if (result.ok) {
+    // The list of boards renders the titles it gets from the server, so it shows the new title after going back.
+    revalidatePath("/kanban-module");
+  }
+  return result;
 }
 
 export async function createKanbanCardAction(card: NewKanbanCard): Promise<CreateKanbanCardResult> {
@@ -116,6 +131,14 @@ export async function updateKanbanCardPriorityAction(
   return updateKanbanCardPriority(cardId, priority);
 }
 
+// deadline is e.g. "2026-11-05T18:00:00", null removes the deadline from the card.
+export async function updateKanbanCardDeadlineAction(
+  cardId: number,
+  deadline: string | null,
+): Promise<UpdateKanbanCardResult> {
+  return updateKanbanCardDeadline(cardId, deadline);
+}
+
 // The user's tags, offered in the card details dialog so they can be added to a card.
 export async function getTagsAction(): Promise<GetTagsResult> {
   return getTags();
@@ -127,4 +150,8 @@ export async function addTagToKanbanCardAction(cardId: number, tagId: number): P
 
 export async function removeTagFromKanbanCardAction(cardId: number, tagId: number): Promise<UpdateKanbanCardResult> {
   return removeTagFromKanbanCard(cardId, tagId);
+}
+
+export async function deleteKanbanCardAction(cardId: number): Promise<DeleteKanbanCardResult> {
+  return deleteKanbanCard(cardId);
 }

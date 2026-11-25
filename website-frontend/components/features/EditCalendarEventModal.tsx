@@ -14,6 +14,7 @@ const inputClass =
 // Dialog opened by clicking an existing calendar event. Lets the user change its title, description and tags.
 // The time is changed by dragging the event on the calendar, so it is only shown here.
 // Title and description are saved with the Save button, tags are saved right away when they are added or removed.
+// The Delete button asks for confirmation inside the same modal before the event is deleted.
 export default function EditCalendarEventModal({
   initialTitle,
   initialDescription,
@@ -22,6 +23,7 @@ export default function EditCalendarEventModal({
   onSave,
   onAddTag,
   onRemoveTag,
+  onDelete,
   onClose,
 }: {
   initialTitle: string;
@@ -35,6 +37,8 @@ export default function EditCalendarEventModal({
   // Attach / detach one tag in the backend. Resolve to an error message, or to null when it worked.
   onAddTag: (tagId: number) => Promise<string | null>;
   onRemoveTag: (tagId: number) => Promise<string | null>;
+  // Deletes the event in the backend. Resolves to an error message, or to null when it worked (then the parent closes the modal).
+  onDelete: () => Promise<string | null>;
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(initialTitle);
@@ -49,6 +53,12 @@ export default function EditCalendarEventModal({
   // True while a tag is being added or removed, so only one tag request runs at a time.
   const [tagSaving, setTagSaving] = useState(false);
   const [tagError, setTagError] = useState<string | null>(null);
+  // True after Delete was clicked: the modal asks "Delete this event?" instead of showing the form.
+  // The form's state is kept, so Cancel goes back to the form with the text the user typed.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // True while the delete request is running, so it is not sent twice.
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Loads the user's tags once when the modal opens, so tags created in the meantime are included.
   // The empty dependency list means it does not run again while the modal stays open.
@@ -124,6 +134,85 @@ export default function EditCalendarEventModal({
       setError(errorMessage);
       setSaving(false);
     }
+  }
+
+  function handleCancelDelete() {
+    setDeleteError(null);
+    setConfirmingDelete(false);
+  }
+
+  async function handleDelete() {
+    if (deleting) {
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(null);
+    const errorMessage = await onDelete();
+    // On success the parent closes the modal, so the state only has to be updated after an error.
+    if (errorMessage !== null) {
+      setDeleteError(errorMessage);
+      setDeleting(false);
+    }
+  }
+
+  // The confirmation is shown inside the same modal instead of the form. Both returns start
+  // with <Modal>, so React keeps the same open dialog and only swaps what is inside it.
+  if (confirmingDelete) {
+    let deleteLabel: string;
+    if (deleting) {
+      deleteLabel = "Deleting...";
+    } else {
+      deleteLabel = "Delete event";
+    }
+
+    let deleteErrorBox = null;
+    if (deleteError !== null) {
+      deleteErrorBox = (
+        <p role="alert" className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
+          {deleteError}
+        </p>
+      );
+    }
+
+    return (
+      <Modal titleId="edit-calendar-event-title" onClose={onClose}>
+        <div className="flex flex-col gap-3">
+          <div>
+            <h2 id="edit-calendar-event-title" className="text-lg font-semibold text-stone-800">
+              Delete event
+            </h2>
+            <p className="text-sm text-stone-600">{timeLabel}</p>
+          </div>
+
+          {deleteErrorBox}
+
+          <p className="wrap-break-word text-sm text-stone-600">
+            Delete <span className="font-medium text-stone-800">{initialTitle}</span>? This cannot be undone.
+          </p>
+
+          <div className="flex justify-end gap-2">
+            {/* autoFocus moves the keyboard focus here, because the Delete button that had it is gone now. */}
+            <button
+              type="button"
+              onClick={handleCancelDelete}
+              disabled={deleting}
+              autoFocus
+              className="rounded-md border border-peach bg-sand px-2.5 py-1 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className="rounded-md bg-accent px-2.5 py-1 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {deleteLabel}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    );
   }
 
   let errorBox = null;
@@ -271,21 +360,32 @@ export default function EditCalendarEventModal({
           {addTagsContent}
         </div>
 
-        <div className="flex justify-end gap-2">
+        {/* Delete sits on the left, away from Save, so it is not clicked by mistake. */}
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-md border border-peach bg-sand px-2.5 py-1 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
+            onClick={() => setConfirmingDelete(true)}
             disabled={saving}
-            className="rounded-md bg-accent px-2.5 py-1 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
+            className="rounded-md border border-peach bg-sand px-2.5 py-1 text-sm text-red-700 transition-colors duration-200 hover:border-red-700/40 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {submitLabel}
+            Delete
           </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md border border-peach bg-sand px-2.5 py-1 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-md bg-accent px-2.5 py-1 text-sm text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {submitLabel}
+            </button>
+          </div>
         </div>
       </form>
     </Modal>

@@ -197,3 +197,32 @@ export async function removeTagFromNote(noteId: number, tagId: number): Promise<
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type DeleteNoteResult = { ok: true } | { ok: false; message: string };
+
+// Deletes a note for good. DELETE /core-service/note/{noteId}, the backend answers 204 No Content.
+export async function deleteNote(noteId: number): Promise<DeleteNoteResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/note/${noteId}`, { method: "DELETE" });
+  } catch (err) {
+    // redirect() / forbidden() work by throwing, so they must not be swallowed here.
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not delete the note. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This note no longer exists. Please reload the page." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please reload the page.");
+    return { ok: false, message: `Could not delete the note: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

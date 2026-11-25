@@ -1,4 +1,5 @@
-// Pure timer logic: no React, no Expo, no storage. Every function takes `now` and returns a new value.
+// Pure timer logic: no React, no Expo, no storage. The server computes every new timer state,
+// these helpers only read a timer at a given `now`.
 // Names follow the backend PomodoroDto (kind, status, expires_at -> endAt, remaining_ms -> remainingMs).
 
 export type PomodoroKind = "FOCUS" | "BREAK";
@@ -21,8 +22,6 @@ export const MAX_FOCUS_MINUTES = 60;
 export const DEFAULT_FOCUS_MINUTES = 25;
 export const BREAK_MINUTES = 5;
 
-const MS_PER_MINUTE = 60 * 1000;
-
 export function getPhase(timer: PomodoroTimer | null, now: number): PomodoroPhase {
   if (timer === null || timer.status === "ACKNOWLEDGED") {
     return "IDLE";
@@ -44,23 +43,6 @@ export function getRemainingMs(timer: PomodoroTimer | null, now: number): number
     return Math.max(0, timer.endAt - now);
   }
   return 0;
-}
-
-export function startTimer(kind: PomodoroKind, minutes: number, now: number): PomodoroTimer {
-  return { kind, status: "RUNNING", endAt: now + minutes * MS_PER_MINUTE, remainingMs: null };
-}
-
-export function pauseTimer(timer: PomodoroTimer, now: number): PomodoroTimer {
-  return { ...timer, status: "PAUSED", endAt: null, remainingMs: getRemainingMs(timer, now) };
-}
-
-export function resumeTimer(timer: PomodoroTimer, now: number): PomodoroTimer {
-  return { ...timer, status: "RUNNING", endAt: now + (timer.remainingMs ?? 0), remainingMs: null };
-}
-
-// Used both for reset and for confirming a finished session.
-export function acknowledgeTimer(timer: PomodoroTimer): PomodoroTimer {
-  return { ...timer, status: "ACKNOWLEDGED", endAt: null, remainingMs: null };
 }
 
 // True when both describe the same session state, e.g. the timer from the server that this phone already has.

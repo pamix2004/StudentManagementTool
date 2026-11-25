@@ -7,6 +7,12 @@ export type Note = {
   tags: Tag[];
 };
 
+// KanbanDto in the backend.
+export type KanbanBoard = {
+  id: number;
+  title: string;
+};
+
 export type KanbanColumn = {
   id: number;
   title: string;

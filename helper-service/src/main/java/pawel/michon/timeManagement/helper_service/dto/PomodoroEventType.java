@@ -6,5 +6,7 @@ public enum PomodoroEventType {
     PAUSED,
     RESUMED,
     //The alarm of a finished session was stopped
-    STOPPED
+    STOPPED,
+    //A running or paused session was cancelled before it finished (POST /pomodoro/reset)
+    RESET
 }

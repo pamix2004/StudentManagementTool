@@ -107,6 +107,18 @@ public class NoteService {
     }
 
     /**
+     * Deletes a note for good. Its rows in notes_tags are deleted with it (CascadeType.REMOVE on noteTags),
+     * the tags themselves are kept.
+     * */
+    @Transactional
+    public void deleteNote(int userId, long noteId){
+        User user =  userUtility.getUserOrThrow(userId);
+        //Throws the same 404 for a missing note and someone else's note
+        Note note = getNoteOfUserOrThrow(noteId, user);
+        noteRepository.delete(note);
+    }
+
+    /**
      * Attaches one of the user's tags to a note (adds a row to notes_tags).
      * Both the note and the tag must belong to the user.
      * If the tag is already attached nothing changes, so sending the same request twice is not an error.

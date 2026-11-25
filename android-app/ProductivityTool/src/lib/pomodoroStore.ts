@@ -1,38 +1,49 @@
 import * as SecureStore from "expo-secure-store";
 import { useSyncExternalStore } from "react";
-import { getPomodoro } from "@/lib/api/pomodoro";
+import {
+  acknowledgePomodoroOnServer,
+  getPomodoro,
+  pausePomodoroOnServer,
+  resetPomodoroOnServer,
+  resumePomodoroOnServer,
+  startPomodoroOnServer,
+  type PomodoroActionResult,
+} from "@/lib/api/pomodoro";
 import {
   isEndNotificationScheduledAsync,
   removeEndNotificationAsync,
   scheduleEndNotificationAsync,
 } from "@/lib/pomodoroNotifications";
-import {
-  acknowledgeTimer,
-  getPhase,
-  isPomodoroTimer,
-  isSameTimer,
-  pauseTimer,
-  resumeTimer,
-  startTimer,
-  type PomodoroKind,
-  type PomodoroTimer,
-} from "@/lib/pomodoroTimer";
+import { getPhase, isPomodoroTimer, isSameTimer, type PomodoroKind, type PomodoroTimer } from "@/lib/pomodoroTimer";
+
+// The server is the source of truth: every action is sent to it first and the phone shows the timer it answers with.
+// The website and the phone both send their actions to the server, so the device the user acted on last wins,
+// and the server tells the other devices (live updates on the website, a data-only push on the phone).
 
 export type PomodoroState = {
   // True until the saved timer has been read.
   isLoading: boolean;
-  // True while the timer is read from the server or an action is scheduling or cancelling a notification.
+  // True while the timer is read from the server or an action is sent to it.
   isBusy: boolean;
   timer: PomodoroTimer | null;
   // The scheduled end notification, so it can be cancelled.
   notificationId: string | null;
   // Set when the last read from the server failed, the timer saved on the phone is shown instead.
   syncError: string | null;
+  // Set when the last action was rejected or the server could not be reached.
+  actionError: string | null;
 };
 
 const STORAGE_KEY = "pomodoro_timer";
 
-let state: PomodoroState = { isLoading: true, isBusy: false, timer: null, notificationId: null, syncError: null };
+let state: PomodoroState = {
+  isLoading: true,
+  isBusy: false,
+  timer: null,
+  notificationId: null,
+  syncError: null,
+  actionError: null,
+};
 const listeners = new Set<() => void>();
 
 function setState(next: PomodoroState) {
@@ -67,11 +78,16 @@ async function save(timer: PomodoroTimer | null, notificationId: string | null) 
   }
 }
 
-// Reads the timer saved before the app was closed. Safe to call more than once.
-export async function loadPomodoro() {
-  if (!state.isLoading) {
-    return;
-  }
+let loadPromise: Promise<void> | null = null;
+
+// Reads the timer saved before the app was closed. Safe to call more than once, also at the same time
+// (e.g. the app layout and the Pomodoro page), every caller waits for the same read.
+export function loadPomodoro(): Promise<void> {
+  loadPromise ??= readSavedTimer();
+  return loadPromise;
+}
+
+async function readSavedTimer() {
   let timer: PomodoroTimer | null = null;
   let notificationId: string | null = null;
   try {
@@ -88,25 +104,7 @@ export async function loadPomodoro() {
   } catch {
     // Unreadable data is treated as no timer.
   }
-  setState({ isLoading: false, isBusy: false, timer, notificationId, syncError: null });
-}
-
-// Runs one action at a time, so a fast double tap cannot leave a notification scheduled for a paused timer.
-async function runAction(createTimer: (current: PomodoroTimer | null) => PomodoroTimer | null) {
-  if (state.isLoading || state.isBusy) {
-    return;
-  }
-  const previousId = state.notificationId;
-  const timer = createTimer(state.timer);
-  if (timer === state.timer) {
-    return;
-  }
-  setState({ ...state, isBusy: true, timer });
-
-  const notificationId = await replaceEndNotificationAsync(previousId, timer);
-
-  setState({ ...state, isBusy: false, timer, notificationId });
-  await save(timer, notificationId);
+  setState({ ...state, isLoading: false, isBusy: false, timer, notificationId });
 }
 
 // Cancels the previous end notification and schedules a new one when the timer is running.
@@ -119,26 +117,9 @@ async function replaceEndNotificationAsync(previousId: string | null, timer: Pom
   return scheduleEndNotificationAsync(timer.kind, timer.endAt);
 }
 
-/**
- * Called when the Pomodoro page opens. The timer saved on the server replaces the one on the phone,
- * so a session started or paused on another device gets its alarm here too.
- * The end notification is kept when the server has the same session, otherwise it is cancelled,
- * and a new one is scheduled only while the session is running (not while paused or finished).
- * When the server cannot be reached the timer on the phone is kept as it is.
- */
-export async function syncPomodoroWithServer() {
-  if (state.isLoading || state.isBusy) {
-    return;
-  }
-  setState({ ...state, isBusy: true });
-
-  const result = await getPomodoro();
-  if (!result.ok) {
-    setState({ ...state, isBusy: false, syncError: result.message });
-    return;
-  }
-
-  const timer = result.timer;
+// Shows the timer from the server and saves it on the phone. The end notification is kept when it is still
+// the same session, otherwise it is cancelled, and a new one is scheduled only while the session is running.
+async function applyServerTimer(timer: PomodoroTimer | null) {
   const previousId = state.notificationId;
   const isRunning = timer !== null && getPhase(timer, Date.now()) === "RUNNING";
 
@@ -147,25 +128,90 @@ export async function syncPomodoroWithServer() {
     isSameTimer(state.timer, timer) && (!isRunning || (await isEndNotificationScheduledAsync(previousId)));
   const notificationId = isUnchanged ? previousId : await replaceEndNotificationAsync(previousId, timer);
 
-  setState({ ...state, isBusy: false, timer, notificationId, syncError: null });
+  setState({ ...state, timer, notificationId, syncError: null });
   await save(timer, notificationId);
 }
 
+// Set when a sync was asked for while another request was running (e.g. a push arrived during an action),
+// the sync then runs right after it, so a change made on another device in the meantime is not missed.
+let isSyncRequested = false;
+
+async function finishRequest() {
+  setState({ ...state, isBusy: false });
+  if (isSyncRequested) {
+    isSyncRequested = false;
+    await syncPomodoroWithServer();
+  }
+}
+
+/**
+ * Reads the timer from the server and replaces the one on the phone. Runs when the app opens or comes back
+ * to the foreground, when the Pomodoro page opens, and when the server sends a "pomodoro-sync" push.
+ * When the server cannot be reached the timer on the phone is kept as it is.
+ */
+export async function syncPomodoroWithServer() {
+  if (state.isLoading) {
+    return;
+  }
+  if (state.isBusy) {
+    isSyncRequested = true;
+    return;
+  }
+  setState({ ...state, isBusy: true });
+
+  const result = await getPomodoro();
+  if (result.ok) {
+    await applyServerTimer(result.timer);
+  } else {
+    setState({ ...state, syncError: result.message });
+  }
+  await finishRequest();
+}
+
+// Runs one action at a time, so a fast double tap cannot send two requests.
+// When the server says the timer was changed elsewhere, the phone reads the current timer from it.
+async function runAction(sendToServer: () => Promise<PomodoroActionResult>) {
+  if (state.isLoading || state.isBusy) {
+    return;
+  }
+  setState({ ...state, isBusy: true, actionError: null });
+
+  const result = await sendToServer();
+  if (result.ok) {
+    await applyServerTimer(result.timer);
+  } else {
+    setState({ ...state, actionError: result.message });
+    if (result.conflict) {
+      isSyncRequested = true;
+    }
+  }
+  await finishRequest();
+}
+
 export function startPomodoro(kind: PomodoroKind, minutes: number) {
-  return runAction(() => startTimer(kind, minutes, Date.now()));
+  return runAction(() => startPomodoroOnServer(kind, minutes));
 }
 
 export function pausePomodoro() {
-  return runAction((current) =>
-    current !== null && getPhase(current, Date.now()) === "RUNNING" ? pauseTimer(current, Date.now()) : current,
-  );
+  return runAction(pausePomodoroOnServer);
 }
 
 export function resumePomodoro() {
-  return runAction((current) => (current !== null && current.status === "PAUSED" ? resumeTimer(current, Date.now()) : current));
+  return runAction(resumePomodoroOnServer);
 }
 
-// Reset while running or paused, and "Done" after a finished session.
+// "Done" after a finished session.
 export function acknowledgePomodoro() {
-  return runAction((current) => (current !== null ? acknowledgeTimer(current) : null));
+  return runAction(acknowledgePomodoroOnServer);
+}
+
+// "Reset" while running or paused.
+export function resetPomodoro() {
+  return runAction(resetPomodoroOnServer);
+}
+
+export function clearPomodoroActionError() {
+  if (state.actionError !== null) {
+    setState({ ...state, actionError: null });
+  }
 }

@@ -122,3 +122,33 @@ export async function updateKanbanColumnTitle(
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
+
+export type DeleteKanbanColumnResult = { ok: true } | { ok: false; message: string };
+
+// Deletes a column together with all of its cards.
+// DELETE /core-service/kanbanColumn/{columnId}, the backend answers 204 No Content.
+export async function deleteKanbanColumn(columnId: number): Promise<DeleteKanbanColumnResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/kanbanColumn/${columnId}`, { method: "DELETE" });
+  } catch (err) {
+    // redirect() / forbidden() work by throwing, so they must not be swallowed here.
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not delete the column. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This column no longer exists. Please reload the page." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please reload the page.");
+    return { ok: false, message: `Could not delete the column: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}

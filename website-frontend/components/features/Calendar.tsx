@@ -9,8 +9,8 @@ import type { CalendarApi, CalendarOptions, DateSelectInfo, DatesSetInfo, EventC
 import { useRef, useState } from "react";
 import AddCalendarEventModal, { NewCalendarEvent } from "@/components/features/AddCalendarEventModal";
 import EditCalendarEventModal, { EditedCalendarEvent } from "@/components/features/EditCalendarEventModal";
-import { addTagToCalendarEventAction, createCalendarEventAction, getCalendarEventsAction, removeTagFromCalendarEventAction, updateCalendarEventDetailsAction, updateCalendarEventTimeAction } from "@/app/calendar/actions";
-import type { CreateCalendarEventResult, GetCalendarEventsResult, UpdateCalendarEventDetailsResult, UpdateCalendarEventResult } from "@/lib/api/calendar";
+import { addTagToCalendarEventAction, createCalendarEventAction, deleteCalendarEventAction, getCalendarEventsAction, removeTagFromCalendarEventAction, updateCalendarEventDetailsAction, updateCalendarEventTimeAction } from "@/app/calendar/actions";
+import type { CreateCalendarEventResult, DeleteCalendarEventResult, GetCalendarEventsResult, UpdateCalendarEventDetailsResult, UpdateCalendarEventResult } from "@/lib/api/calendar";
 import type { CalendarEvent as CalendarEventDto, Tag } from "@/lib/types";
 
 
@@ -228,6 +228,39 @@ export default function Calendar() {
     return null;
   }
 
+  // Deletes the event open in the edit modal. Returns an error message for the modal to show,
+  // or null when the event was deleted (then it is removed from the calendar and the modal is closed).
+  async function handleDelete(): Promise<string | null> {
+    if (clickedEvent === null) {
+      return null;
+    }
+    const deletedId = clickedEvent.id;
+
+    let result: DeleteCalendarEventResult;
+    try {
+      result = await deleteCalendarEventAction(Number(deletedId));
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not delete the event. Please try again." };
+    }
+
+    if (!result.ok) {
+      return result.message;
+    }
+
+    setEvents(function (current: EventInput[]): EventInput[] {
+      const remaining: EventInput[] = [];
+      for (const item of current) {
+        if (item.id !== deletedId) {
+          remaining.push(item);
+        }
+      }
+      return remaining;
+    });
+    setClickedEvent(null);
+    return null;
+  }
+
   // Attaches a tag to the event open in the edit modal. Returns an error message for the modal to show, or null.
   async function handleAddTag(tagId: number): Promise<string | null> {
     if (clickedEvent === null) {
@@ -348,6 +381,7 @@ export default function Calendar() {
         onSave={handleEdit}
         onAddTag={handleAddTag}
         onRemoveTag={handleRemoveTag}
+        onDelete={handleDelete}
         onClose={() => setClickedEvent(null)}
       />
     );

@@ -74,4 +74,11 @@ public class NoteController {
         Note note = noteService.removeTagFromNote(userId, noteId, tagId);
         return new ResponseEntity<>(noteMapper.toDto(note), HttpStatus.OK);
     }
+
+    //Called after the user confirms deleting a note. 204, because there is nothing to send back
+    @DeleteMapping("/{noteId}")
+    public ResponseEntity<Void> deleteNote(@RequestHeader("x-user-id") Integer userId, @PathVariable("noteId") Long noteId){
+        noteService.deleteNote(userId, noteId);
+        return ResponseEntity.noContent().build();
+    }
 }

@@ -3,11 +3,13 @@
 import {
   addTagToCalendarEvent,
   createCalendarEvent,
+  deleteCalendarEvent,
   getCalendarEvents,
   removeTagFromCalendarEvent,
   updateCalendarEventDetails,
   updateCalendarEventTime,
   type CreateCalendarEventResult,
+  type DeleteCalendarEventResult,
   type GetCalendarEventsResult,
   type UpdateCalendarEventDetailsResult,
   type UpdateCalendarEventResult,
@@ -68,4 +70,8 @@ export async function addTagToCalendarEventAction(eventId: number, tagId: number
 
 export async function removeTagFromCalendarEventAction(eventId: number, tagId: number): Promise<UpdateCalendarEventResult> {
   return removeTagFromCalendarEvent(eventId, tagId);
+}
+
+export async function deleteCalendarEventAction(eventId: number): Promise<DeleteCalendarEventResult> {
+  return deleteCalendarEvent(eventId);
 }

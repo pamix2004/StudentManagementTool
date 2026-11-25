@@ -2,6 +2,7 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useEffect, useState } from "react";
 import type { KanbanCard, KanbanCardPriority } from "@/lib/types";
 
 // Columns and cards share one DndContext, so their drag ids get a prefix to keep them apart.
@@ -23,9 +24,89 @@ export function formatDeadline(deadline: string) {
   return `${day} ${MONTHS[month - 1]} ${year}, ${timePart.slice(0, 5)}`;
 }
 
+// True when the deadline, e.g. "2026-11-05T18:00:00", is before "now".
+// The backend stores the deadline without a time zone, so it is read as the user's local time.
+export function isDeadlinePassed(deadline: string, now: Date): boolean {
+  const dateAndTime = deadline.split("T");
+  const dateParts = dateAndTime[0].split("-");
+  let hours = 0;
+  let minutes = 0;
+  if (dateAndTime.length > 1) {
+    const timeParts = dateAndTime[1].split(":");
+    hours = Number(timeParts[0]);
+    minutes = Number(timeParts[1]);
+  }
+
+  const deadlineDate = new Date(Number(dateParts[0]), Number(dateParts[1]) - 1, Number(dateParts[2]), hours, minutes);
+  return deadlineDate.getTime() < now.getTime();
+}
+
+// How often a card shown on the board checks whether its deadline has passed.
+const OVERDUE_CHECK_INTERVAL_MS = 30000;
+
 // Only the look of a card. It is used in the column and, while dragging, in the drag overlay.
 export function KanbanCardView({ card, lifted = false }: { card: KanbanCard; lifted?: boolean }) {
   const badge = card.priority ? PRIORITY_BADGE[card.priority] : null;
+
+  // The current time, used to check whether the deadline has passed. It stays null on the server and is
+  // set only in the browser, after the page has loaded: the server may use another time zone,
+  // and a different result there would break hydration.
+  const [now, setNow] = useState<Date | null>(null);
+  const hasDeadline = card.deadline !== null;
+
+  // Only cards with a deadline need the time. While such a card is on the screen the time is read
+  // again every 30 seconds, so the card turns red on its own when the deadline passes.
+  useEffect(
+    function () {
+      if (!hasDeadline) {
+        return;
+      }
+
+      function readTime(): void {
+        setNow(new Date());
+      }
+
+      readTime();
+      const intervalId = window.setInterval(readTime, OVERDUE_CHECK_INTERVAL_MS);
+      return function () {
+        window.clearInterval(intervalId);
+      };
+    },
+    [hasDeadline],
+  );
+
+  let overdue = false;
+  if (card.deadline !== null && now !== null) {
+    overdue = isDeadlinePassed(card.deadline, now);
+  }
+
+  // A card after its deadline gets a light red background, so it stands out on the board.
+  let cardColorClass: string;
+  if (lifted) {
+    cardColorClass = "cursor-grabbing border-accent shadow-md";
+  } else if (overdue) {
+    cardColorClass = "border-red-300 shadow-sm hover:border-red-400";
+  } else {
+    cardColorClass = "border-peach shadow-sm hover:border-accent/50";
+  }
+
+  let backgroundClass: string;
+  if (overdue) {
+    backgroundClass = "bg-red-50";
+  } else {
+    backgroundClass = "bg-cream";
+  }
+
+  let deadlineText = null;
+  if (card.deadline !== null) {
+    if (overdue) {
+      deadlineText = (
+        <span className="font-medium text-red-700">Overdue: {formatDeadline(card.deadline)}</span>
+      );
+    } else {
+      deadlineText = <span className="text-stone-600">Due {formatDeadline(card.deadline)}</span>;
+    }
+  }
 
   let tagsRow = null;
   if (card.tags.length > 0) {
@@ -43,11 +124,7 @@ export function KanbanCardView({ card, lifted = false }: { card: KanbanCard; lif
   }
 
   return (
-    <div
-      className={`rounded-md border bg-cream px-3 py-2 text-sm ${
-        lifted ? "cursor-grabbing border-accent shadow-md" : "border-peach shadow-sm hover:border-accent/50"
-      } transition-colors duration-200`}
-    >
+    <div className={`rounded-md border px-3 py-2 text-sm ${backgroundClass} ${cardColorClass} transition-colors duration-200`}>
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 wrap-break-word font-medium text-stone-800">{card.title}</p>
         {/* The fractional index key the card is sorted by, e.g. "a0". */}
@@ -59,7 +136,7 @@ export function KanbanCardView({ card, lifted = false }: { card: KanbanCard; lif
       {(badge || card.deadline) && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           {badge && <span className={`rounded border px-1.5 py-0.5 ${badge.className}`}>{badge.label}</span>}
-          {card.deadline && <span className="text-stone-600">Due {formatDeadline(card.deadline)}</span>}
+          {deadlineText}
         </div>
       )}
       {tagsRow}

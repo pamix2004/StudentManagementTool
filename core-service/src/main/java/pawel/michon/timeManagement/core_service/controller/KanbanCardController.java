@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanCardDto;
 import pawel.michon.timeManagement.core_service.dto.KanbanCardDisplayDto;
 import pawel.michon.timeManagement.core_service.dto.MoveKanbanCardDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardDeadlineDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardDescriptionDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardPriorityDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanCardTitleDto;
@@ -62,6 +63,21 @@ public class KanbanCardController {
     public ResponseEntity<KanbanCardDisplayDto> updateKanbanCardPriority(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody UpdateKanbanCardPriorityDto priorityDto){
         KanbanCard card = kanbanCardService.updateKanbanCardPriority(userId, cardId, priorityDto);
         return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
+    }
+
+    //Sending {"deadline": null} removes the deadline. A date Jackson cannot read into LocalDateTime
+    //(expected e.g. "2026-11-05T18:00:00") is answered with 400 by Spring before this method is called
+    @PatchMapping("/{cardId}/deadline")
+    public ResponseEntity<KanbanCardDisplayDto> updateKanbanCardDeadline(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody UpdateKanbanCardDeadlineDto deadlineDto){
+        KanbanCard card = kanbanCardService.updateKanbanCardDeadline(userId, cardId, deadlineDto);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
+    }
+
+    //Called from the card details dialog after the user confirms. Deletes the card for good, not the same as archiving it
+    @DeleteMapping("/{cardId}")
+    public ResponseEntity<Void> deleteKanbanCard(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId){
+        kanbanCardService.deleteKanbanCard(userId, cardId);
+        return ResponseEntity.noContent().build();
     }
 
     //Called when the user picks one of their tags in the card details dialog. Returns the card with its new list of tags
