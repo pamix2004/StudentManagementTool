@@ -35,4 +35,8 @@ public interface KanbanCardRepository extends JpaRepository<KanbanCard, Long> {
     //@EntityGraph also loads the tags of the card, the mapper needs them for the DTO
     @EntityGraph(attributePaths = {"cardTags", "cardTags.tag"})
     Optional<KanbanCard> findByIdAndKanbanColumnKanbanUser(Long id, User user);
+
+    //All not archived cards of all boards of the user, used by the statistics. Column and board are loaded in the same query
+    @EntityGraph(attributePaths = {"kanbanColumn", "kanbanColumn.kanban"})
+    List<KanbanCard> findByKanbanColumnKanbanUserAndArchivedFalse(User user);
 }

@@ -1,5 +1,6 @@
 package pawel.michon.timeManagement.core_service.repository;
 
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import pawel.michon.timeManagement.core_service.entity.Flashcard;
@@ -16,4 +17,8 @@ public interface FlashcardRepository extends JpaRepository<Flashcard, Long> {
     //Finds the flashcard only if it is in the given deck and the deck belongs to the user,
     //used before changing or deleting a flashcard
     Optional<Flashcard> findByIdAndDeck_IdAndDeck_User_Id(Long id, Long deckId, int userId);
+
+    //All flashcards of all decks of the user, used by the statistics. The deck is loaded in the same query
+    @EntityGraph(attributePaths = {"deck"})
+    List<Flashcard> findByDeck_User_IdOrderByIdAsc(int userId);
 }

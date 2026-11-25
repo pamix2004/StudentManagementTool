@@ -13,6 +13,7 @@ export default function Index() {
       <Link href="/CalendarScreen" style={styles.link}>Calendar</Link>
       <Link href="/FlashcardDecksScreen" style={styles.link}>Flashcards</Link>
       <Link href="/PomodoroScreen" style={styles.link}>Pomodoro</Link>
+      <Link href="/StatisticsScreen" style={styles.link}>Statistics</Link>
 
       <Pressable onPress={clearSession}>
         <Text style={styles.link}>Log out</Text>

@@ -72,3 +72,114 @@ export type PomodoroDto = {
   // Set only while PAUSED: how much time was left when the session was paused.
   remaining_ms: number | null;
 };
+
+// Mirrors StatisticsDto from the backend (GET /core-service/statistics).
+// Percentages are 0-100 rounded to one decimal place.
+export type Statistics = {
+  flashcards: FlashcardStatistics;
+  kanban: KanbanStatistics;
+  calendar: CalendarStatistics;
+  notes: NoteStatistics;
+  tags: TagStatistics;
+};
+
+export type FlashcardSummary = {
+  flashcardId: number;
+  deckId: number;
+  deckTitle: string;
+  front: string;
+  correctAnswers: number;
+  incorrectAnswers: number;
+};
+
+export type FlashcardStatistics = {
+  deckCount: number;
+  flashcardCount: number;
+  neverAnsweredCount: number;
+  decks: {
+    deckId: number;
+    title: string;
+    flashcardCount: number;
+    correctAnswers: number;
+    incorrectAnswers: number;
+    // null when no flashcard of the deck was answered yet.
+    correctPercent: number | null;
+  }[];
+  // null when no flashcard has a wrong answer yet.
+  mostProblematicFlashcard: FlashcardSummary | null;
+  neverAnsweredFlashcards: FlashcardSummary[];
+};
+
+// Only cards that are not archived are counted.
+export type KanbanStatistics = {
+  boardCount: number;
+  cardCount: number;
+  overdueCardCount: number;
+  cardsByPriority: { high: number; medium: number; low: number; none: number };
+  // Sum over the columns that have a WIP limit, e.g. 5 cards / limit 3.
+  cardsInLimitedColumns: number;
+  totalWipLimit: number;
+  boards: {
+    boardId: number;
+    title: string;
+    cardCount: number;
+    overdueCardCount: number;
+    columns: {
+      columnId: number;
+      title: string;
+      cardCount: number;
+      // null when the column has no WIP limit.
+      wipLimit: number | null;
+      overWipLimit: boolean;
+    }[];
+  }[];
+  overdueCards: {
+    cardId: number;
+    title: string;
+    // Local date-time without a timezone, e.g. "2026-11-05T18:00:00".
+    deadline: string;
+    boardId: number;
+    boardTitle: string;
+    columnTitle: string;
+  }[];
+};
+
+export type DayOfWeek = "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY";
+
+// Average number of events on each day of the week in [from, to), dates like "2026-11-25".
+export type WeekdayAverages = {
+  from: string;
+  to: string;
+  averageEventsPerDay: Record<DayOfWeek, number>;
+};
+
+export type CalendarStatistics = {
+  eventCountNextSixMonths: number;
+  nextSixMonths: WeekdayAverages;
+  thisWeek: WeekdayAverages;
+  nextWeek: WeekdayAverages;
+};
+
+export type NoteStatistics = {
+  noteCount: number;
+  // Average number of characters in a note body.
+  averageBodyLength: number;
+};
+
+export type TagUsage = {
+  tagId: number;
+  name: string;
+  noteCount: number;
+  kanbanCardCount: number;
+  calendarEventCount: number;
+  totalCount: number;
+  percentOfAllUsages: number;
+};
+
+export type TagStatistics = {
+  totalUsages: number;
+  // All tags of the user, most used first.
+  tags: TagUsage[];
+  // Up to 3 most used tags that are used at least once.
+  topTags: TagUsage[];
+};
