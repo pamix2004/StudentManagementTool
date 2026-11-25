@@ -13,9 +13,18 @@ public class MQConfig {
     //Must match MQConfig.HELPER_QUEUE in helper-service
     public static final String HELPER_QUEUE = "q.helper-service";
 
+    //helper-service puts a push token here when Expo says the device is no longer registered, core-service deletes it.
+    //Must match MQConfig.INVALID_PUSH_TOKEN_QUEUE in helper-service
+    public static final String INVALID_PUSH_TOKEN_QUEUE = "q.core-service.invalid-push-tokens";
+
     @Bean
     public Queue helperQueue(){
         return new Queue(HELPER_QUEUE);
+    }
+
+    @Bean
+    public Queue invalidPushTokenQueue(){
+        return new Queue(INVALID_PUSH_TOKEN_QUEUE);
     }
 
     @Bean

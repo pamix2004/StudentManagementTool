@@ -1,6 +1,6 @@
 import { Link } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { clearSession } from "@/lib/session";
+import { logOutAsync } from "@/lib/logout";
 
 export default function Index() {
   return (
@@ -15,7 +15,7 @@ export default function Index() {
       <Link href="/PomodoroScreen" style={styles.link}>Pomodoro</Link>
       <Link href="/StatisticsScreen" style={styles.link}>Statistics</Link>
 
-      <Pressable onPress={clearSession}>
+      <Pressable onPress={logOutAsync}>
         <Text style={styles.link}>Log out</Text>
       </Pressable>
     </View>

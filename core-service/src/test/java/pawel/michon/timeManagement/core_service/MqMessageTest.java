@@ -8,6 +8,8 @@ import pawel.michon.timeManagement.core_service.dto.PomodoroEventType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,14 +20,17 @@ class MqMessageTest {
 
     @Test
     void pomodoroEventJson() {
-        MqMessage message = MqMessage.pomodoroEvent(new PomodoroEventDetails(null, PomodoroEventType.STOPPED));
+        MqMessage message = MqMessage.pomodoroEvent(new PomodoroEventDetails(List.of("ExponentPushToken[a]", "ExponentPushToken[b]"), PomodoroEventType.STOPPED));
 
         JsonNode json = jsonMapper.valueToTree(message);
 
         assertEquals(message.id(), json.get("id").asString());
         assertEquals("POMODORO_EVENT", json.get("type").asString());
         assertEquals("STOPPED", json.get("details").get("eventType").asString());
-        assertTrue(json.get("details").get("exponentPushToken").isNull());
+        JsonNode tokens = json.get("details").get("exponentPushTokens");
+        assertTrue(tokens.isArray());
+        assertEquals(2, tokens.size());
+        assertEquals("ExponentPushToken[a]", tokens.get(0).asString());
     }
 
     @Test

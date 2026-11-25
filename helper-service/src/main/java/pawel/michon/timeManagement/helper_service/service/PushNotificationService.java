@@ -53,9 +53,9 @@ public class PushNotificationService {
     /**
      * Sends { "type": type } to the device. Never throws: a failed push is only logged, because throwing
      * would put the RabbitMQ message back on the queue and it would be redelivered forever.
-     * Returns true when Expo accepted the push (it can still fail later on the way to the phone).
+     * Returns DEVICE_NOT_REGISTERED when the token should be deleted.
      * */
-    public boolean sendDataNotification(String exponentPushToken, String type) {
+    public PushResult sendDataNotification(String exponentPushToken, String type) {
         //"high" makes Android deliver it right away, also in battery saving mode, and lets the app run code
         Map<String, Object> body = Map.of(
                 "to", exponentPushToken,
@@ -73,17 +73,24 @@ public class PushNotificationService {
                     .body(JsonNode.class);
         } catch (RestClientException e) {
             log.warn("Could not send push {} to {}", type, exponentPushToken, e);
-            return false;
+            return PushResult.FAILED;
         }
 
         //Expo answers 200 also when it rejects the push, e.g. { "data": { "status": "error", "message": "...",
         //"details": { "error": "DeviceNotRegistered" } } } when the app was uninstalled
-        JsonNode ticket = response == null ? null : response.path("data");
-        if (ticket == null || !"ok".equals(ticket.path("status").asString(""))) {
+        if (response == null) {
+            log.warn("Expo sent an empty answer to push {} to {}", type, exponentPushToken);
+            return PushResult.FAILED;
+        }
+        JsonNode ticket = response.path("data");
+        if (!"ok".equals(ticket.path("status").asString(""))) {
             log.warn("Expo rejected push {} to {}: {}", type, exponentPushToken, response);
-            return false;
+            if ("DeviceNotRegistered".equals(ticket.path("details").path("error").asString(""))) {
+                return PushResult.DEVICE_NOT_REGISTERED;
+            }
+            return PushResult.FAILED;
         }
         log.info("Push {} sent to {}, ticket id {}", type, exponentPushToken, ticket.path("id").asString(""));
-        return true;
+        return PushResult.SENT;
     }
 }

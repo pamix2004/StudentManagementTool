@@ -6,8 +6,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -34,24 +33,35 @@ class PushNotificationServiceTest {
                         {"data":{"status":"ok","id":"ticket-1"}}
                         """, MediaType.APPLICATION_JSON));
 
-        assertTrue(service.sendDataNotification(TOKEN, "pomodoro-sync"));
+        assertEquals(PushResult.SENT, service.sendDataNotification(TOKEN, "pomodoro-sync"));
         server.verify();
     }
 
     @Test
-    void rejectedPushReturnsFalse() {
+    void deviceNotRegisteredIsReported() {
         server.expect(requestTo(PushNotificationService.EXPO_PUSH_URL))
                 .andRespond(withSuccess("""
                         {"data":{"status":"error","message":"not registered","details":{"error":"DeviceNotRegistered"}}}
                         """, MediaType.APPLICATION_JSON));
 
-        assertFalse(service.sendDataNotification(TOKEN, "pomodoro-sync"));
+        assertEquals(PushResult.DEVICE_NOT_REGISTERED, service.sendDataNotification(TOKEN, "pomodoro-sync"));
+    }
+
+    //Only DeviceNotRegistered means the token is dead, other errors keep it
+    @Test
+    void otherRejectionFails() {
+        server.expect(requestTo(PushNotificationService.EXPO_PUSH_URL))
+                .andRespond(withSuccess("""
+                        {"data":{"status":"error","message":"too big","details":{"error":"MessageTooBig"}}}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertEquals(PushResult.FAILED, service.sendDataNotification(TOKEN, "pomodoro-sync"));
     }
 
     @Test
     void serverErrorDoesNotThrow() {
         server.expect(requestTo(PushNotificationService.EXPO_PUSH_URL)).andRespond(withServerError());
 
-        assertFalse(service.sendDataNotification(TOKEN, "pomodoro-sync"));
+        assertEquals(PushResult.FAILED, service.sendDataNotification(TOKEN, "pomodoro-sync"));
     }
 }

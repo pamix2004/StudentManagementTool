@@ -7,9 +7,13 @@ import pawel.michon.timeManagement.helper_service.dto.EmailDto;
 import pawel.michon.timeManagement.helper_service.dto.MqMessageDto;
 import pawel.michon.timeManagement.helper_service.dto.PomodoroEventDetailsDto;
 import pawel.michon.timeManagement.helper_service.service.EmailService;
+import pawel.michon.timeManagement.helper_service.service.InvalidPushTokenPublisher;
 import pawel.michon.timeManagement.helper_service.service.PushNotificationService;
+import pawel.michon.timeManagement.helper_service.service.PushResult;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
+
+import java.util.List;
 
 @Component
 public class MqConsumer {
@@ -18,11 +22,15 @@ public class MqConsumer {
 
     private final PushNotificationService pushNotificationService;
 
+    private final InvalidPushTokenPublisher invalidPushTokenPublisher;
+
     private final JsonMapper jsonMapper;
 
-    public MqConsumer(EmailService emailService, PushNotificationService pushNotificationService, JsonMapper jsonMapper) {
+    public MqConsumer(EmailService emailService, PushNotificationService pushNotificationService,
+                      InvalidPushTokenPublisher invalidPushTokenPublisher, JsonMapper jsonMapper) {
         this.emailService = emailService;
         this.pushNotificationService = pushNotificationService;
+        this.invalidPushTokenPublisher = invalidPushTokenPublisher;
         this.jsonMapper = jsonMapper;
     }
 
@@ -43,14 +51,23 @@ public class MqConsumer {
         }
     }
 
-    //Every timer change makes the phone read the timer from core-service again, the push itself carries no timer data
+    //Every timer change makes each device of the user read the timer from core-service again,
+    //the push itself carries no timer data. A failed push to one device does not stop the others
     private void handlePomodoroEvent(PomodoroEventDetailsDto event) {
-        String token = event.exponentPushToken();
-        if (token == null || token.isBlank()) {
+        List<String> tokens = event.exponentPushTokens();
+        if (tokens == null || tokens.isEmpty()) {
             System.out.println("Pomodoro event " + event.eventType() + " has no push token, no push sent");
             return;
         }
-        pushNotificationService.sendDataNotification(token, PushNotificationService.POMODORO_SYNC);
+        for (String token : tokens) {
+            if (token == null || token.isBlank()) {
+                continue;
+            }
+            PushResult result = pushNotificationService.sendDataNotification(token, PushNotificationService.POMODORO_SYNC);
+            if (result == PushResult.DEVICE_NOT_REGISTERED) {
+                invalidPushTokenPublisher.publish(token);
+            }
+        }
     }
 
     //Throwing AmqpRejectAndDontRequeueException drops a broken message,

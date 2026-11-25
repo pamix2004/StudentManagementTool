@@ -1,5 +1,7 @@
 package pawel.michon.timeManagement.core_service.dto;
 
-//exponentPushToken is the Expo push token of the device to notify, null when no device is set
-public record PomodoroEventDetails(String exponentPushToken, PomodoroEventType eventType) implements MqMessageDetails {
+import java.util.List;
+
+//exponentPushTokens are the Expo push tokens of all devices of the user, helper-service sends one push to each
+public record PomodoroEventDetails(List<String> exponentPushTokens, PomodoroEventType eventType) implements MqMessageDetails {
 }
