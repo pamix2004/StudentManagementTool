@@ -27,9 +27,19 @@ export type CalendarEvent = {
 
 
 export type Deck = {
-  id:number,
-  title:string
-}
+  id: number;
+  title: string;
+};
+
+// Mirrors FlashcardDto from the backend. The counters are increased by every answer given while learning.
+export type Flashcard = {
+  id: number;
+  front: string;
+  back: string;
+  correctAnswers: number;
+  incorrectAnswers: number;
+  deckId: number;
+};
 
 export type KanbanBoard = {
   id: number;
