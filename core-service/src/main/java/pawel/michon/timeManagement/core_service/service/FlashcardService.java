@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import pawel.michon.timeManagement.core_service.dto.AnswerFlashcardDto;
 import pawel.michon.timeManagement.core_service.dto.CreateFlashcardDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateFlashcardDto;
 import pawel.michon.timeManagement.core_service.entity.Deck;
@@ -66,6 +67,29 @@ public class FlashcardService {
         flashcard.setFront(front);
         flashcard.setBack(back);
         return flashcardRepository.save(flashcard);
+    }
+
+    /**
+     * Saves one answer given while learning: increases correctAnswers or incorrectAnswers by 1.
+     * Returns the flashcard with the new counters.
+     * */
+    @Transactional
+    public Flashcard answerFlashcard(int userId, Long deckId, Long flashcardId, AnswerFlashcardDto answerDto) {
+        if (answerDto == null || answerDto.correct() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Field 'correct' is missing");
+        }
+
+        User user = userUtility.getUserOrThrow(userId);
+        //Checks that the flashcard exists and belongs to the user before anything is changed
+        getFlashcardOrThrow(flashcardId, deckId, user.getId());
+
+        if (answerDto.correct()) {
+            flashcardRepository.incrementCorrectAnswers(flashcardId);
+        } else {
+            flashcardRepository.incrementIncorrectAnswers(flashcardId);
+        }
+        //Loaded again, so the returned counters are the ones now stored in the database
+        return getFlashcardOrThrow(flashcardId, deckId, user.getId());
     }
 
     /**

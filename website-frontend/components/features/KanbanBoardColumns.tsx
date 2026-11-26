@@ -33,6 +33,8 @@ import AddKanbanCardForm from "@/components/features/AddKanbanCardForm";
 import KanbanCardDetails, { type KanbanCardTextChanges } from "@/components/features/KanbanCardDetails";
 import DeleteKanbanColumnModal from "@/components/features/DeleteKanbanColumnModal";
 import TrashIcon from "@/components/ui/TrashIcon";
+import TagFilter from "@/components/ui/TagFilter";
+import { matchesTagFilter } from "@/lib/tagFilter";
 import {
   createKanbanColumnAction,
   updateKanbanColumnPositionAction,
@@ -71,13 +73,17 @@ const inputClass =
 function SortableColumn({
   column,
   cards,
+  visibleCards,
   onRenamed,
   onCardAdded,
   onCardOpen,
   onDeleteClick,
 }: {
   column: KanbanColumn;
+  // All cards of the column, used for the WIP count and the position of a new card.
   cards: KanbanCard[];
+  // The cards of the column that match the tag filter. Only these are drawn and can be dragged.
+  visibleCards: KanbanCard[];
   onRenamed: (columnId: number, title: string) => void;
   onCardAdded: (card: KanbanCard) => void;
   onCardOpen: (cardId: number) => void;
@@ -127,6 +133,17 @@ function SortableColumn({
       setEditing(false);
       setRenameError(null);
     });
+  }
+
+  // Shown at the end of the list: "No tasks" for an empty column, or how many cards the tag filter hides.
+  const hiddenCardCount = cards.length - visibleCards.length;
+  let listFooter = null;
+  if (cards.length === 0) {
+    listFooter = <li className="text-sm text-stone-500">No tasks</li>;
+  } else if (hiddenCardCount === 1) {
+    listFooter = <li className="text-xs text-stone-500">1 task hidden by the tag filter</li>;
+  } else if (hiddenCardCount > 1) {
+    listFooter = <li className="text-xs text-stone-500">{hiddenCardCount} tasks hidden by the tag filter</li>;
   }
 
   return (
@@ -216,12 +233,12 @@ function SortableColumn({
         </div>
       )}
       {/* The whole column is a drop target (setNodeRef above), so a card can be dropped into an empty column too. */}
-      <SortableContext items={cards.map((c) => cardDndId(c.id))} strategy={verticalListSortingStrategy}>
+      <SortableContext items={visibleCards.map((c) => cardDndId(c.id))} strategy={verticalListSortingStrategy}>
         <ul className="flex flex-1 flex-col gap-2 overflow-y-auto p-3">
-          {cards.map((card) => (
+          {visibleCards.map((card) => (
             <SortableKanbanCard key={card.id} card={card} onOpen={onCardOpen} />
           ))}
-          {cards.length === 0 && <li className="text-sm text-stone-500">No tasks</li>}
+          {listFooter}
         </ul>
       </SortableContext>
       <AddKanbanCardForm columnId={column.id} lastPosition={cards.at(-1)?.position ?? null} onAdded={onCardAdded} />
@@ -233,10 +250,13 @@ export default function KanbanBoardColumns({
   kanbanBoardId,
   columns,
   cards: initialCards,
+  allTags,
 }: {
   kanbanBoardId: number;
   columns: KanbanColumn[];
   cards: KanbanCard[];
+  // All tags of the user for the tag filter, null when they could not be loaded.
+  allTags: Tag[] | null;
 }) {
   // The backend returns columns in database order, so they are sorted by position here.
   const [orderedColumns, setOrderedColumns] = useState(() => [...columns].sort(byPosition));
@@ -256,6 +276,30 @@ export default function KanbanBoardColumns({
   const [openCardId, setOpenCardId] = useState<number | null>(null);
   // The column shown in the "Delete column" dialog, null while the dialog is closed.
   const [deletingColumnId, setDeletingColumnId] = useState<number | null>(null);
+  // Tags chosen in the tag filter. Empty means all cards are shown.
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+
+  // Cards hidden by the tag filter stay in `cards`, so their columns and positions are kept and
+  // they come back unchanged when the filter is cleared. Only the visible cards are drawn and can be
+  // dragged. A dragged card gets a position between its neighbours in the full list, so the hidden
+  // cards keep their place too.
+  const visibleCards: KanbanCard[] = [];
+  for (const card of cards) {
+    if (matchesTagFilter(card.tags, selectedTagIds)) {
+      visibleCards.push(card);
+    }
+  }
+
+  // Splits a list of cards into the cards of one column, keeping their order.
+  function cardsOfColumn(cardList: KanbanCard[], columnId: number): KanbanCard[] {
+    const columnCards: KanbanCard[] = [];
+    for (const card of cardList) {
+      if (card.kanbanColumnId === columnId) {
+        columnCards.push(card);
+      }
+    }
+    return columnCards;
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -281,7 +325,8 @@ export default function KanbanBoardColumns({
     if (!columnHit) return [];
 
     const columnId = parseDndId(columnHit.id).id;
-    const cardIdsInColumn = cards.filter((c) => c.kanbanColumnId === columnId).map((c) => cardDndId(c.id));
+    // Hidden cards are not drawn, so only the visible ones can be drop targets.
+    const cardIdsInColumn = visibleCards.filter((c) => c.kanbanColumnId === columnId).map((c) => cardDndId(c.id));
     if (cardIdsInColumn.length === 0) return [columnHit];
 
     return closestCenter({
@@ -625,6 +670,16 @@ export default function KanbanBoardColumns({
 
   return (
     <>
+      <div className="mb-3">
+        <TagFilter
+          tags={allTags}
+          selectedTagIds={selectedTagIds}
+          onChange={setSelectedTagIds}
+          shownCount={visibleCards.length}
+          totalCount={cards.length}
+          itemName="cards"
+        />
+      </div>
       {orderError && (
         <p role="alert" className="mb-3 rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
           {orderError}
@@ -640,12 +695,13 @@ export default function KanbanBoardColumns({
         onDragCancel={handleDragCancel}
       >
         <SortableContext items={orderedColumns.map((c) => columnDndId(c.id))} strategy={horizontalListSortingStrategy}>
-          <div className="flex h-[calc(100dvh-12rem)] min-h-80 gap-3 overflow-x-auto pb-2">
+          <div className="flex h-[calc(100dvh-15rem)] min-h-80 gap-3 overflow-x-auto pb-2">
             {orderedColumns.map((column) => (
               <SortableColumn
                 key={column.id}
                 column={column}
-                cards={cards.filter((c) => c.kanbanColumnId === column.id)}
+                cards={cardsOfColumn(cards, column.id)}
+                visibleCards={cardsOfColumn(visibleCards, column.id)}
                 onRenamed={handleRenamed}
                 onCardAdded={handleCardAdded}
                 onCardOpen={setOpenCardId}

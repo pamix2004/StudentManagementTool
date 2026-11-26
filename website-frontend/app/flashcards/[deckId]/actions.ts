@@ -1,9 +1,11 @@
 "use server";
 
 import {
+  answerFlashcard,
   createFlashcard,
   deleteFlashcard,
   updateFlashcard,
+  type AnswerFlashcardResult,
   type CreateFlashcardResult,
   type DeleteFlashcardResult,
   type UpdateFlashcardResult,
@@ -55,4 +57,12 @@ export async function updateFlashcardAction(
 
 export async function deleteFlashcardAction(deckId: number, flashcardId: number): Promise<DeleteFlashcardResult> {
   return deleteFlashcard(deckId, flashcardId);
+}
+
+export async function answerFlashcardAction(
+  deckId: number,
+  flashcardId: number,
+  correct: boolean,
+): Promise<AnswerFlashcardResult> {
+  return answerFlashcard(deckId, flashcardId, correct);
 }

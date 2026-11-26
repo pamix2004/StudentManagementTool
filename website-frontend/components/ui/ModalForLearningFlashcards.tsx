@@ -1,10 +1,13 @@
 "use client";
 
-// Client component because the whole learning session (current card, which side is shown,
-// which cards were answered wrong) lives only in the browser. Nothing is sent to the backend.
+// Client component because the learning session (current card, which side is shown,
+// which cards were answered wrong) lives in the browser. Only every single answer is sent
+// to the backend, which increases the correct / incorrect counter of the flashcard.
 
 import { useState } from "react";
 import Modal from "@/components/ui/Modal";
+import { answerFlashcardAction } from "@/app/flashcards/[deckId]/actions";
+import type { AnswerFlashcardResult } from "@/lib/api/flashcards";
 import type { Flashcard } from "@/lib/types";
 
 const secondaryButtonClass =
@@ -25,10 +28,13 @@ type LearningPhase = "learning" | "roundSummary" | "finished";
 // collected and become the next round. Learning ends when a round has no incorrect cards.
 export default function ModalForLearningFlashcards({
   flashcards,
+  onAnswerSaved,
   onClose,
 }: {
   // The cards of the deck at the moment learning started. The list must not be empty.
   flashcards: Flashcard[];
+  // Called with the flashcard returned by the backend after an answer was saved (with the new counters).
+  onAnswerSaved: (flashcard: Flashcard) => void;
   onClose: () => void;
 }) {
   const [roundCards, setRoundCards] = useState<Flashcard[]>(flashcards);
@@ -41,6 +47,8 @@ export default function ModalForLearningFlashcards({
   // Cards marked as incorrect in the current round. They are repeated in the next round.
   const [incorrectCards, setIncorrectCards] = useState<Flashcard[]>([]);
   const [phase, setPhase] = useState<LearningPhase>("learning");
+  // Shown when at least one answer could not be saved. Learning still continues.
+  const [saveError, setSaveError] = useState<string | null>(null);
 
     // How many cards of the current round have been answered so far.
     // After the last answer, currentIndex stays on the last card (it is not increased),
@@ -62,8 +70,27 @@ export default function ModalForLearningFlashcards({
     setBackVisible(!backVisible);
   }
 
+  // Sends one answer to the backend. It is not awaited in handleAnswer, so the next card is shown
+  // right away and the user does not wait for the server after every click.
+  async function saveAnswer(card: Flashcard, answeredCorrectly: boolean): Promise<void> {
+    let result: AnswerFlashcardResult;
+    try {
+      result = await answerFlashcardAction(card.deckId, card.id, answeredCorrectly);
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not save the answer. Please check your connection." };
+    }
+
+    if (!result.ok) {
+      setSaveError(result.message);
+      return;
+    }
+    onAnswerSaved(result.flashcard);
+  }
+
   function handleAnswer(answeredCorrectly: boolean): void {
     const currentCard = roundCards[currentIndex];
+    saveAnswer(currentCard, answeredCorrectly);
 
     // A new array instead of push(), because React state must not be changed in place.
     const updatedIncorrectCards: Flashcard[] = [];
@@ -249,6 +276,15 @@ export default function ModalForLearningFlashcards({
     );
   }
 
+  let saveErrorMessage = null;
+  if (saveError !== null) {
+    saveErrorMessage = (
+      <p className="mb-3 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-700">
+        {saveError}
+      </p>
+    );
+  }
+
   return (
     <Modal titleId="learn-flashcards-title" onClose={onClose}>
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -265,6 +301,7 @@ export default function ModalForLearningFlashcards({
           ×
         </button>
       </div>
+      {saveErrorMessage}
       {content}
     </Modal>
   );

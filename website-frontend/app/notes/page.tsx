@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import NotesGrid from "@/components/features/NotesGrid";
 import { getNotes } from "@/lib/api/notes";
+import { getTags } from "@/lib/api/tags";
+import type { Tag } from "@/lib/types";
 
 async function Notes() {
   const result = await getNotes();
@@ -9,7 +11,15 @@ async function Notes() {
     return <p className="text-red-700">{result.message}</p>;
   }
 
-  return <NotesGrid notes={result.notes} />;
+  // The tags are only needed for the tag filter. If they cannot be loaded, the notes are still shown
+  // and the filter says it is unavailable.
+  const tagsResult = await getTags();
+  let allTags: Tag[] | null = null;
+  if (tagsResult.ok) {
+    allTags = tagsResult.tags;
+  }
+
+  return <NotesGrid notes={result.notes} allTags={allTags} />;
 }
 
 export default function NotesPage() {

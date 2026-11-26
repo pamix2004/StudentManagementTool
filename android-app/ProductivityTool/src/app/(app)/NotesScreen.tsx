@@ -6,6 +6,7 @@ import Animated, { useAnimatedRef } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Sortable, { type SortableGridDragEndParams } from "react-native-sortables";
 import NoteForm from "@/components/NoteForm";
+import TagFilter from "@/components/TagFilter";
 import {
   addTagToNote,
   createNote,
@@ -17,6 +18,7 @@ import {
   updateNotePosition,
   type SaveNoteResult,
 } from "@/lib/api/notes";
+import { matchesTagFilter } from "@/lib/tagFilter";
 import type { Note } from "@/lib/types";
 
 // Fractional index keys must be compared by code point, localeCompare would break the order.
@@ -37,6 +39,17 @@ export default function NotesScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
+  // Tags chosen in the tag filter. Empty means all notes are shown.
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+
+  // Notes hidden by the tag filter stay in `notes`, so they keep their positions and come back
+  // unchanged when the filter is cleared. Only the visible notes are given to the sortable list.
+  const visibleNotes: Note[] = [];
+  for (const note of notes) {
+    if (matchesTagFilter(note.tags, selectedTagIds)) {
+      visibleNotes.push(note);
+    }
+  }
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   // The note opened in the form, null while a new note is being created.
@@ -170,20 +183,30 @@ export default function NotesScreen() {
     return null;
   }
 
-  // Called when a dragged note is dropped. data is the list of notes in their new order.
+  // Called when a dragged note is dropped. data is the list of visible notes in their new order.
   function handleDragEnd({ fromIndex, toIndex, data }: SortableGridDragEndParams<Note>) {
     if (fromIndex === toIndex) return;
 
     // Only the dragged note gets a new key, placed between its new neighbours.
-    const moved = [...data];
-    const dragged = moved[toIndex];
-    const before = moved[toIndex - 1]?.position ?? null;
-    const after = moved[toIndex + 1]?.position ?? null;
+    const dragged = data[toIndex];
+    const before = data[toIndex - 1]?.position ?? null;
+    const after = data[toIndex + 1]?.position ?? null;
     const newPosition = generateKeyBetween(before, after);
-    moved[toIndex] = { ...dragged, position: newPosition };
 
-    // Show the new order right away and save it in the background.
-    setNotes(moved);
+    // Show the new order right away and save it in the background. data only has the visible notes,
+    // so the full list is updated instead: only the dragged note changes, sorting puts it at its new place.
+    setNotes((current) => {
+      const updatedNotes: Note[] = [];
+      for (const note of current) {
+        if (note.id === dragged.id) {
+          updatedNotes.push({ ...note, position: newPosition });
+        } else {
+          updatedNotes.push(note);
+        }
+      }
+      updatedNotes.sort(byPosition);
+      return updatedNotes;
+    });
     setOrderError(null);
     saveNotePosition(dragged.id, dragged.position, newPosition);
   }
@@ -199,6 +222,13 @@ export default function NotesScreen() {
         .map((note) => (note.id === noteId && note.position === newPosition ? { ...note, position: oldPosition } : note))
         .sort(byPosition),
     );
+  }
+
+  let emptyMessage = null;
+  if (notes.length === 0) {
+    emptyMessage = <Text style={styles.message}>You have no notes yet.</Text>;
+  } else if (visibleNotes.length === 0) {
+    emptyMessage = <Text style={styles.message}>No notes have the selected tags.</Text>;
   }
 
   return (
@@ -229,13 +259,21 @@ export default function NotesScreen() {
 
           {orderError && <Text style={styles.error}>{orderError} The note was moved back to its previous place.</Text>}
 
-          {notes.length === 0 && <Text style={styles.message}>You have no notes yet.</Text>}
+          <TagFilter
+            selectedTagIds={selectedTagIds}
+            onChange={setSelectedTagIds}
+            shownCount={visibleNotes.length}
+            totalCount={notes.length}
+            itemName="notes"
+          />
+
+          {emptyMessage}
 
           {/* Holding a note for a moment picks it up for dragging, a short tap opens it. */}
           <Sortable.Grid
             columns={1}
             rowGap={12}
-            data={notes}
+            data={visibleNotes}
             keyExtractor={(note) => String(note.id)}
             scrollableRef={scrollRef}
             onDragEnd={handleDragEnd}

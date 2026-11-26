@@ -42,6 +42,24 @@ export default function FlashcardsList({ deckId, flashcards }: { deckId: number;
     setEditedFlashcard(null);
   }
 
+  // Updates the answer counters of a flashcard after the learning modal saved an answer.
+  // The updater function form of setState is used on purpose: several answers can be saved
+  // quickly one after another, and each update must start from the newest list, not from
+  // the list that existed when the request was sent.
+  function handleAnswerSaved(savedFlashcard: Flashcard): void {
+    setFlashcardList(function (previousList: Flashcard[]): Flashcard[] {
+      const updated: Flashcard[] = [];
+      for (const flashcard of previousList) {
+        if (flashcard.id === savedFlashcard.id) {
+          updated.push(savedFlashcard);
+        } else {
+          updated.push(flashcard);
+        }
+      }
+      return updated;
+    });
+  }
+
   // Removes the flashcard from the list after the backend deleted it.
   function handleDeleted(deletedFlashcardId: number): void {
     const updated: Flashcard[] = [];
@@ -81,6 +99,11 @@ export default function FlashcardsList({ deckId, flashcards }: { deckId: number;
                   <p className="mb-1 text-xs font-medium uppercase tracking-wide text-stone-500">Back</p>
                   <p className="whitespace-pre-wrap break-words text-stone-600">{flashcard.back}</p>
                 </div>
+                {/* mt-auto keeps the counters at the bottom when cards in one row have different heights. */}
+                <div className="mt-auto flex w-full gap-4 border-t border-peach px-3 py-2 text-xs">
+                  <span className="text-green-700">Correct: {flashcard.correctAnswers}</span>
+                  <span className="text-red-700">Incorrect: {flashcard.incorrectAnswers}</span>
+                </div>
               </button>
               {/* Separate from the card button, because a button cannot be placed inside another button. */}
               <button
@@ -113,7 +136,13 @@ export default function FlashcardsList({ deckId, flashcards }: { deckId: number;
       />
     );
   } else if (learningOpen) {
-    modal = <ModalForLearningFlashcards flashcards={flashcardList} onClose={() => setLearningOpen(false)} />;
+    modal = (
+      <ModalForLearningFlashcards
+        flashcards={flashcardList}
+        onAnswerSaved={handleAnswerSaved}
+        onClose={() => setLearningOpen(false)}
+      />
+    );
   } else if (deletedFlashcard !== null) {
     modal = (
       <DeleteFlashcardModal

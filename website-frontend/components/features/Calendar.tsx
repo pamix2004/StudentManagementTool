@@ -6,12 +6,14 @@ import dayGridPlugin from "@fullcalendar/react/daygrid";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
 import type { CalendarApi, CalendarOptions, DateSelectInfo, DatesSetInfo, EventChangeInfo, EventClickInfo, EventDisplayInfo, EventInput } from "@fullcalendar/react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import AddCalendarEventModal, { NewCalendarEvent } from "@/components/features/AddCalendarEventModal";
 import EditCalendarEventModal, { EditedCalendarEvent } from "@/components/features/EditCalendarEventModal";
 import { addTagToCalendarEventAction, createCalendarEventAction, deleteCalendarEventAction, getCalendarEventsAction, removeTagFromCalendarEventAction, updateCalendarEventDetailsAction, updateCalendarEventTimeAction } from "@/app/calendar/actions";
 import type { CreateCalendarEventResult, DeleteCalendarEventResult, GetCalendarEventsResult, UpdateCalendarEventDetailsResult, UpdateCalendarEventResult } from "@/lib/api/calendar";
 import type { CalendarEvent as CalendarEventDto, Tag } from "@/lib/types";
+import TagFilter from "@/components/ui/TagFilter";
+import { matchesTagFilter } from "@/lib/tagFilter";
 
 
 // stylesheets
@@ -44,7 +46,8 @@ type ClickedEvent = {
   tags: Tag[];
 };
 
-export default function Calendar() {
+// allTags: all tags of the user for the tag filter, null when they could not be loaded.
+export default function Calendar({ allTags }: { allTags: Tag[] | null }) {
   // Events of the range the user is currently looking at, loaded from the backend.
   const [events, setEvents] = useState<EventInput[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,6 +65,26 @@ export default function Calendar() {
   // FullCalendar's API object, used by the week buttons to move the calendar to another date.
   // It is taken from datesSet, because next/dynamic does not pass a ref through to FullCalendar.
   const calendarApi = useRef<CalendarApi | null>(null);
+  // Tags chosen in the tag filter. Empty means all events are shown.
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+
+  // The events FullCalendar draws: only the ones that match the tag filter. Hidden events stay in
+  // `events`, so they come back when the filter changes.
+  // useMemo keeps the same array between renders until events or the filter change. FullCalendar
+  // resets its events whenever it gets a new array, which would move a just-dragged event back to its
+  // old time while the change is still being saved (see handleEventChange).
+  const visibleEvents = useMemo(
+    function (): EventInput[] {
+      const matching: EventInput[] = [];
+      for (const item of events) {
+        if (matchesTagFilter(getEventTags(item), selectedTagIds)) {
+          matching.push(item);
+        }
+      }
+      return matching;
+    },
+    [events, selectedTagIds],
+  );
 
   function showWeek(offset: number) {
     if (calendarApi.current === null) {
@@ -389,6 +412,16 @@ export default function Calendar() {
 
   return (
     <>
+      <div className="mb-2">
+        <TagFilter
+          tags={allTags}
+          selectedTagIds={selectedTagIds}
+          onChange={setSelectedTagIds}
+          shownCount={visibleEvents.length}
+          totalCount={events.length}
+          itemName="events in this view"
+        />
+      </div>
       <p className="mb-2 text-sm text-stone-600">
         Click or drag over the calendar to add an event. Click an event to edit it or change its tags.
         {/* Kept on the same line so the calendar does not jump while loading. */}
@@ -412,7 +445,7 @@ export default function Calendar() {
         buttons={toolbarButtons}
         views={calendarViews}
         firstDay={FIRST_DAY_OF_WEEK}
-        events={events}
+        events={visibleEvents}
         datesSet={handleDatesSet}
         eventContent={renderEventContent}
         editable={true}

@@ -22,6 +22,8 @@ import { generateKeyBetween } from "fractional-indexing";
 import type { Note, Tag } from "@/lib/types";
 import { createNoteAction, updateNotePositionAction } from "@/app/notes/actions";
 import NoteDetails, { type NoteTextChanges } from "@/components/features/NoteDetails";
+import TagFilter from "@/components/ui/TagFilter";
+import { matchesTagFilter } from "@/lib/tagFilter";
 
 // Fractional index keys must be compared by code point, localeCompare would break the order.
 function byPosition(a: Note, b: Note) {
@@ -99,7 +101,8 @@ function SortableNote({ note, onOpen }: { note: Note; onOpen: (noteId: number) =
   );
 }
 
-export default function NotesGrid({ notes }: { notes: Note[] }) {
+// allTags: all tags of the user for the tag filter, null when they could not be loaded.
+export default function NotesGrid({ notes, allTags }: { notes: Note[]; allTags: Tag[] | null }) {
   const [orderedNotes, setOrderedNotes] = useState(() => [...notes].sort(byPosition));
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -108,6 +111,18 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
   const [orderError, setOrderError] = useState<string | null>(null);
   // The note shown in the details dialog. Only the id is kept, so the dialog always shows the current note.
   const [openNoteId, setOpenNoteId] = useState<number | null>(null);
+  // Tags chosen in the tag filter. Empty means all notes are shown.
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+
+  // Notes hidden by the tag filter stay in orderedNotes, so they keep their positions. Only the visible
+  // notes are drawn and can be dragged. handleDragEnd works on the full list, so a dragged note gets a
+  // position between its neighbours there and the hidden notes keep their place.
+  const visibleNotes: Note[] = [];
+  for (const note of orderedNotes) {
+    if (matchesTagFilter(note.tags, selectedTagIds)) {
+      visibleNotes.push(note);
+    }
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -245,6 +260,13 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
     );
   }
 
+  let emptyMessage = null;
+  if (orderedNotes.length === 0) {
+    emptyMessage = <p className="text-center text-stone-500">No notes yet.</p>;
+  } else if (visibleNotes.length === 0) {
+    emptyMessage = <p className="text-center text-stone-500">No notes have the selected tags.</p>;
+  }
+
   function handleAdd(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!title.trim() || !body.trim()) return;
@@ -304,11 +326,21 @@ export default function NotesGrid({ notes }: { notes: Note[] }) {
           {orderError} The note was moved back to its previous place.
         </p>
       )}
-      {orderedNotes.length === 0 && <p className="text-center text-stone-500">No notes yet.</p>}
+      <div className="mb-3">
+        <TagFilter
+          tags={allTags}
+          selectedTagIds={selectedTagIds}
+          onChange={setSelectedTagIds}
+          shownCount={visibleNotes.length}
+          totalCount={orderedNotes.length}
+          itemName="notes"
+        />
+      </div>
+      {emptyMessage}
       <DndContext id="notes-grid" sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={orderedNotes.map((n) => n.id)} strategy={rectSortingStrategy}>
+        <SortableContext items={visibleNotes.map((n) => n.id)} strategy={rectSortingStrategy}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {orderedNotes.map((note) => (
+            {visibleNotes.map((note) => (
               <SortableNote key={note.id} note={note} onOpen={setOpenNoteId} />
             ))}
           </div>

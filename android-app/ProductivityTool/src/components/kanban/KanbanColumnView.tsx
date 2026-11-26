@@ -6,8 +6,10 @@ import type { KanbanCard, KanbanColumn } from "@/lib/types";
 
 type Props = {
   column: KanbanColumn;
-  // The cards of this column, sorted by position.
+  // The cards of this column that match the tag filter, sorted by position.
   cards: KanbanCard[];
+  // How many cards of this column the tag filter hides. They still count towards the WIP limit.
+  hiddenCardCount: number;
   width: number;
   height: number;
   isRefreshing: boolean;
@@ -28,6 +30,7 @@ type Props = {
 export default function KanbanColumnView({
   column,
   cards,
+  hiddenCardCount,
   width,
   height,
   isRefreshing,
@@ -43,7 +46,19 @@ export default function KanbanColumnView({
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
 
   // Going over the WIP limit is allowed, the column only shows the count in red then.
-  const isOverLimit = column.wipLimit !== null && cards.length > column.wipLimit;
+  // Hidden cards are still in the column, so they are counted too.
+  const cardCount = cards.length + hiddenCardCount;
+  const isOverLimit = column.wipLimit !== null && cardCount > column.wipLimit;
+
+  // Shown under the cards: "No tasks" for an empty column, or how many cards the tag filter hides.
+  let listFooter = null;
+  if (cardCount === 0) {
+    listFooter = <Text style={styles.empty}>No tasks</Text>;
+  } else if (hiddenCardCount === 1) {
+    listFooter = <Text style={styles.empty}>1 task hidden by the tag filter</Text>;
+  } else if (hiddenCardCount > 1) {
+    listFooter = <Text style={styles.empty}>{hiddenCardCount} tasks hidden by the tag filter</Text>;
+  }
 
   let deleteContent;
   if (isDeleting) {
@@ -63,7 +78,7 @@ export default function KanbanColumnView({
         </Sortable.Handle>
         <Text style={styles.title}>{column.title}</Text>
         <Text style={[styles.count, isOverLimit && styles.countOverLimit]}>
-          {column.wipLimit === null ? cards.length : `${cards.length} / ${column.wipLimit}`}
+          {column.wipLimit === null ? cardCount : `${cardCount} / ${column.wipLimit}`}
         </Text>
         <Pressable onPress={onRename} disabled={isDeleting} hitSlop={8}>
           <Text style={styles.headerAction}>Rename</Text>
@@ -100,7 +115,7 @@ export default function KanbanColumnView({
           onDragEnd={onCardDragEnd}
           renderItem={({ item }) => <KanbanCardView card={item} onPress={() => onOpenCard(item.id)} />}
         />
-        {cards.length === 0 && <Text style={styles.empty}>No tasks</Text>}
+        {listFooter}
       </Animated.ScrollView>
 
       <Pressable style={({ pressed }) => [styles.addButton, pressed && styles.addButtonPressed]} onPress={onAddCard}>

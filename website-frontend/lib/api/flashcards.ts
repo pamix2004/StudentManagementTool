@@ -109,6 +109,46 @@ export async function updateFlashcard(
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
+export type AnswerFlashcardResult =
+  | { ok: true; flashcard: Flashcard }
+  | { ok: false; message: string };
+
+// Saves one answer given while learning. The backend increases correctAnswers or incorrectAnswers by 1.
+// POST /core-service/deck/{deckId}/flashcards/{flashcardId}/answers with { "correct": true },
+// returns 200 with the FlashcardDto holding the new counters.
+export async function answerFlashcard(
+  deckId: number,
+  flashcardId: number,
+  correct: boolean,
+): Promise<AnswerFlashcardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/deck/${deckId}/flashcards/${flashcardId}/answers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ correct: correct }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not save the answer. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, flashcard: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This flashcard no longer exists, so the answer was not saved." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "The answer was rejected.");
+    return { ok: false, message: `Could not save the answer: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server, the answer was not saved." };
+}
+
 export type DeleteFlashcardResult = { ok: true } | { ok: false; message: string };
 
 // Deletes one flashcard from a deck.

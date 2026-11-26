@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import pawel.michon.timeManagement.core_service.dto.AnswerFlashcardDto;
 import pawel.michon.timeManagement.core_service.dto.CreateFlashcardDto;
 import pawel.michon.timeManagement.core_service.dto.FlashcardDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateFlashcardDto;
@@ -52,6 +53,17 @@ public class FlashcardController {
                                                         @PathVariable("flashcardId") Long flashcardId,
                                                         @RequestBody UpdateFlashcardDto flashcardDto) {
         Flashcard flashcard = flashcardService.updateFlashcard(userId, deckId, flashcardId, flashcardDto);
+        return new ResponseEntity<>(flashcardMapper.toDto(flashcard), HttpStatus.OK);
+    }
+
+    //Called after every "Correct" / "Incorrect" click while learning, body: { "correct": true }.
+    //Returns the flashcard with the updated answer counters
+    @PostMapping(value = "/{flashcardId}/answers", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<FlashcardDto> answerFlashcard(@RequestHeader("x-user-id") Integer userId,
+                                                        @PathVariable("deckId") Long deckId,
+                                                        @PathVariable("flashcardId") Long flashcardId,
+                                                        @RequestBody AnswerFlashcardDto answerDto) {
+        Flashcard flashcard = flashcardService.answerFlashcard(userId, deckId, flashcardId, answerDto);
         return new ResponseEntity<>(flashcardMapper.toDto(flashcard), HttpStatus.OK);
     }
 

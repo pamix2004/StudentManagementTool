@@ -10,6 +10,7 @@ import AddKanbanColumnDialog from "@/components/kanban/AddKanbanColumnDialog";
 import KanbanCardDetails from "@/components/kanban/KanbanCardDetails";
 import KanbanColumnView from "@/components/kanban/KanbanColumnView";
 import TitleDialog from "@/components/kanban/TitleDialog";
+import TagFilter from "@/components/TagFilter";
 import { getKanbanBoardData, updateKanbanBoardTitle } from "@/lib/api/kanbanBoards";
 import {
   addTagToKanbanCard,
@@ -30,6 +31,7 @@ import {
   updateKanbanColumnTitle,
 } from "@/lib/api/kanbanColumns";
 import { MAX_COLUMNS, byPosition, positionAfterDrag } from "@/lib/kanban";
+import { matchesTagFilter } from "@/lib/tagFilter";
 import type { KanbanBoard, KanbanCard, KanbanCardPriority, KanbanColumn } from "@/lib/types";
 
 const COLUMN_GAP = 12;
@@ -85,6 +87,41 @@ export default function KanbanBoardScreen() {
   const [orderError, setOrderError] = useState<string | null>(null);
   // The column that is being deleted right now, its header shows a spinner meanwhile.
   const [deletingColumnId, setDeletingColumnId] = useState<number | null>(null);
+  // Tags chosen in the tag filter. Empty means all cards are shown.
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+
+  // Cards hidden by the tag filter stay in `cards`, so their columns and positions are kept and they
+  // come back unchanged when the filter is cleared. Only the visible cards are given to the columns.
+  // A dragged card gets a position between its visible neighbours, which keeps the order of the
+  // visible cards; hidden cards between them may end up on either side of it.
+  const visibleCards: KanbanCard[] = [];
+  for (const card of cards) {
+    if (matchesTagFilter(card.tags, selectedTagIds)) {
+      visibleCards.push(card);
+    }
+  }
+
+  // The visible cards of one column, in their order.
+  function visibleCardsOfColumn(columnId: number): KanbanCard[] {
+    const columnCards: KanbanCard[] = [];
+    for (const card of visibleCards) {
+      if (card.kanbanColumnId === columnId) {
+        columnCards.push(card);
+      }
+    }
+    return columnCards;
+  }
+
+  // How many cards of one column the tag filter hides.
+  function hiddenCardCount(columnId: number): number {
+    let count = 0;
+    for (const card of cards) {
+      if (card.kanbanColumnId === columnId && !matchesTagFilter(card.tags, selectedTagIds)) {
+        count = count + 1;
+      }
+    }
+    return count;
+  }
 
   function showBoard(result: FetchBoardResult) {
     if (!result.ok) {
@@ -468,6 +505,16 @@ export default function KanbanBoardScreen() {
             </Pressable>
           </View>
 
+          <View style={styles.filterRow}>
+            <TagFilter
+              selectedTagIds={selectedTagIds}
+              onChange={setSelectedTagIds}
+              shownCount={visibleCards.length}
+              totalCount={cards.length}
+              itemName="cards"
+            />
+          </View>
+
           {columns.length === 0 && (
             <Text style={[styles.message, styles.emptyBoard]}>This board has no columns yet. Add the first one.</Text>
           )}
@@ -502,7 +549,8 @@ export default function KanbanBoardScreen() {
                 renderItem={({ item: column }) => (
                   <KanbanColumnView
                     column={column}
-                    cards={cards.filter((card) => card.kanbanColumnId === column.id)}
+                    cards={visibleCardsOfColumn(column.id)}
+                    hiddenCardCount={hiddenCardCount(column.id)}
                     width={columnWidth}
                     height={columnHeight}
                     isRefreshing={isRefreshing}
@@ -585,6 +633,10 @@ const styles = StyleSheet.create({
   smallButtonText: {
     fontSize: 14,
     color: "#3D2E22",
+  },
+  filterRow: {
+    paddingHorizontal: SIDE_PADDING,
+    paddingBottom: 12,
   },
   emptyBoard: {
     paddingHorizontal: SIDE_PADDING,
