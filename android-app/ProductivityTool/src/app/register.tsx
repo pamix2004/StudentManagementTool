@@ -9,8 +9,8 @@ export default function RegisterScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  // The email address the account was created for, set after a successful registration.
-  const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
+  // True after the backend accepted the form. It answers the same whether the email had an account or not.
+  const [isSubmitted, setIsSubmitted] = useState(false);
 
   async function handleRegister() {
     const trimmedEmail = email.trim();
@@ -33,7 +33,7 @@ export default function RegisterScreen() {
       return;
     }
 
-    setRegisteredEmail(trimmedEmail);
+    setIsSubmitted(true);
   }
 
   // The register screen is normally opened from the login screen, so going back shows it again.
@@ -45,13 +45,13 @@ export default function RegisterScreen() {
     }
   }
 
-  if (registeredEmail !== null) {
+  if (isSubmitted) {
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
         <Text style={styles.heading}>Check your email</Text>
         <Text style={styles.success}>
-          Account created for <Text style={styles.bold}>{registeredEmail}</Text>. Please activate it using the link sent to
-          your email address, then log in.
+          If this email is not registered yet, you will receive an activation email. Otherwise, check your inbox for further
+          instructions.
         </Text>
 
         <Pressable style={styles.button} onPress={goToLogin}>
@@ -168,9 +168,6 @@ const styles = StyleSheet.create({
     padding: 12,
     fontSize: 15,
     color: "#2E6B31",
-  },
-  bold: {
-    fontWeight: "700",
   },
   button: {
     alignItems: "center",

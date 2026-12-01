@@ -1,5 +1,4 @@
-import { unstable_rethrow } from "next/navigation";
-import { fetchApi, readErrorMessage } from "@/lib/apiClient";
+import { readErrorMessage } from "@/lib/apiClient";
 import type { AccountActivationStatus, LoginDto } from "@/lib/types";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
@@ -45,6 +44,12 @@ export async function login(email: string, password: string): Promise<LoginResul
     return { ok: false, message: "Invalid email or password." };
   }
 
+  // 403 = the password is correct, but the account is not activated yet. The backend message says what to do.
+  if (response.status === 403) {
+    const message = await readErrorMessage(response, "Your account is not activated yet.");
+    return { ok: false, message: message };
+  }
+
   if (response.status >= 400 && response.status < 500) {
     const body = (await response.text()).trim();
     return { ok: false, message: body || "Please check the entered data." };
@@ -86,6 +91,24 @@ export async function refreshJwtToken(refreshToken: string): Promise<RefreshToke
   return { ok: false, reason: "error", message: "Something went wrong on the server. Please try again later." };
 }
 
+// How long logout waits for the backend, so a server that is down does not keep the user from logging out.
+const LOGOUT_TIMEOUT_MS = 5000;
+
+// Revokes the refresh token on the backend, so it can no longer be used after logout.
+// Never throws: when the backend can't be reached the cookies are deleted anyway and the token stays valid.
+export async function logout(refreshToken: string): Promise<void> {
+  try {
+    await fetch(`${API_URL}/core-service/logout`, {
+      method: "POST",
+      cache: "no-store",
+      body: new URLSearchParams({ refresh_token: refreshToken }),
+      signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
+    });
+  } catch {
+    // Server not reachable or too slow, logout continues locally.
+  }
+}
+
 export type RegisterResult =
   | { ok: true }
   | { ok: false; message: string };
@@ -114,21 +137,21 @@ export async function register(email: string, password: string): Promise<Registe
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
-export type SendActivationMailResult =
+export type ForgotPasswordResult =
   | { ok: true }
   | { ok: false; message: string };
 
-// Asks the backend to send the activation link to the logged-in user's email address again.
-export async function sendActivationMail(): Promise<SendActivationMailResult> {
+// Asks the backend to send a password reset link to the email address.
+// The backend answers 200 whether the email has an account or not, so the page cannot tell either.
+export async function forgotPassword(email: string): Promise<ForgotPasswordResult> {
   let response: Response;
   try {
-    // fetchApi adds the auth token and redirects to the login page on 401.
-    response = await fetchApi(`${API_URL}/core-service/sendActivationMail`, {
+    response = await fetch(`${API_URL}/core-service/forgotPassword`, {
       method: "POST",
+      cache: "no-store",
+      body: new URLSearchParams({ email: email }),
     });
-  } catch (err) {
-    // redirect() works by throwing, so it must not be swallowed here.
-    unstable_rethrow(err);
+  } catch {
     return { ok: false, message: "Could not reach the server. Is it running?" };
   }
 
@@ -137,11 +160,46 @@ export async function sendActivationMail(): Promise<SendActivationMailResult> {
   }
 
   if (response.status >= 400 && response.status < 500) {
+    return { ok: false, message: "Please check the entered email address." };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+export type ResetPasswordResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
+// Sends the token from the reset link and the new password to the backend. Setting the password also activates the account.
+export async function resetPassword(token: string, password: string): Promise<ResetPasswordResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/core-service/resetPassword`, {
+      method: "POST",
+      cache: "no-store",
+      body: new URLSearchParams({ token: token, password: password }),
+    });
+  } catch {
+    return { ok: false, message: "Could not reach the server. Is it running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  // 422 = the password is too weak, the backend answers with a plain text reason.
+  if (response.status === 422) {
     const body = (await response.text()).trim();
     if (body === "") {
-      return { ok: false, message: "Could not send the activation email." };
+      return { ok: false, message: "The password is too weak." };
     }
     return { ok: false, message: body };
+  }
+
+  // 400 = the link is invalid, expired or already used, the backend message says which one.
+  if (response.status >= 400 && response.status < 500) {
+    const message = await readErrorMessage(response, "This password reset link is invalid.");
+    return { ok: false, message: message };
   }
 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };

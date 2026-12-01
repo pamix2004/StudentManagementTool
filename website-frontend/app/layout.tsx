@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "StudyFlow",
+  title: "Praca Inż",
   description: "Plan your day, manage tasks and learn effectively.",
 };
 

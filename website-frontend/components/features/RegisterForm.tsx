@@ -17,8 +17,8 @@ export function RegisterForm() {
         role="status"
         className="rounded-md border border-green-500/40 bg-green-500/10 px-3 py-2 text-sm text-green-700"
       >
-        Account created for <span className="font-medium">{state.email}</span>. Please activate it
-        using the link sent to your email address, then log in.
+        If this email is not registered yet, you will receive an activation email. Otherwise, check
+        your inbox for further instructions.
       </p>
     );
   }

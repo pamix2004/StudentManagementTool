@@ -71,6 +71,10 @@ export default function LoginScreen() {
 
       {error && <Text style={styles.error}>{error}</Text>}
 
+      <Link href="/forgot-password" style={styles.forgotPassword}>
+        Forgot password?
+      </Link>
+
       <Pressable
         style={[styles.button, isSubmitting && styles.buttonDisabled]}
         onPress={handleLogin}
@@ -121,6 +125,12 @@ const styles = StyleSheet.create({
   },
   error: {
     color: "#B3261E",
+  },
+  forgotPassword: {
+    alignSelf: "flex-end",
+    fontSize: 15,
+    color: "#C2652A",
+    fontWeight: "600",
   },
   button: {
     alignItems: "center",

@@ -48,6 +48,15 @@ public class MqConsumer {
             case "ACCOUNT_ACTIVATION":
                 emailService.sendEmail(email.destination_mail(),"Account activation",email.body());
                 break;
+            case "PASSWORD_RESET":
+                emailService.sendEmail(email.destination_mail(),"Set a new password",email.body());
+                break;
+            case "REGISTRATION_ATTEMPT":
+                emailService.sendEmail(email.destination_mail(),"Registration attempt with your email address",email.body());
+                break;
+            default:
+                System.out.println("Unknown email type " + email.type() + ", no email sent");
+                break;
         }
     }
 

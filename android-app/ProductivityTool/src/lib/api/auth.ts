@@ -42,6 +42,11 @@ export async function login(email: string, password: string): Promise<LoginResul
     return { ok: false, message: "Invalid email or password." };
   }
 
+  // 403 = the password is correct, but the account is not activated yet. The backend message says what to do.
+  if (response.status === 403) {
+    return { ok: false, message: await readJsonErrorMessage(response, "Your account is not activated yet.") };
+  }
+
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
@@ -78,12 +83,23 @@ export async function refreshJwtToken(refreshToken: string): Promise<RefreshToke
   return { ok: false, reason: "error", message: "Something went wrong on the server. Please try again later." };
 }
 
+// Revokes the refresh token on the backend, so it can no longer be used after logout.
+// Public endpoint: the access token may already be expired, owning the refresh token is enough.
+export async function revokeRefreshToken(refreshToken: string): Promise<void> {
+  await fetch(`${API_URL}/core-service/logout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `refresh_token=${encodeURIComponent(refreshToken)}`,
+  });
+}
+
 export type RegisterResult =
   | { ok: true }
   | { ok: false; message: string };
 
 // POST /core-service/register with email and password as form parameters.
-// The backend sends an activation link to the email address, the account can be used after it was opened.
+// The backend answers 200 whether the email had an account or not, and sends the matching email
+// (activation link, password reset link, or a notice that somebody tried to register).
 export async function register(email: string, password: string): Promise<RegisterResult> {
   let response: Response;
   try {
@@ -100,7 +116,7 @@ export async function register(email: string, password: string): Promise<Registe
     return { ok: true };
   }
 
-  // 409 = the account is already active, 422 = the password is too weak. The backend answers with a plain text reason.
+  // 422 = the password is too weak. The backend answers with a plain text reason.
   if (response.status >= 400 && response.status < 500) {
     return { ok: false, message: await readPlainTextError(response, "Please check the entered data.") };
   }
@@ -108,7 +124,49 @@ export async function register(email: string, password: string): Promise<Registe
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
-// Register and sendActivationMail answer errors with a plain text body instead of { "message": "..." }.
+export type ForgotPasswordResult =
+  | { ok: true }
+  | { ok: false; message: string };
+
+// POST /core-service/forgotPassword with the email as a form parameter.
+// The backend answers 200 whether the email has an account or not. The link in the email opens the web app.
+export async function forgotPassword(email: string): Promise<ForgotPasswordResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/core-service/forgotPassword`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `email=${encodeURIComponent(email)}`,
+    });
+  } catch {
+    return { ok: false, message: "Could not reach the server. Is it running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    return { ok: false, message: "Please check the entered email address." };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+// Spring error answers look like { "message": "..." }. apiClient.ts has the same helper, but it imports this file.
+async function readJsonErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const data = await response.json();
+    if (typeof data.message === "string" && data.message.trim() !== "") {
+      return data.message;
+    }
+  } catch {
+    // Body was empty or not JSON.
+  }
+  return fallback;
+}
+
+// Register answers errors with a plain text body instead of { "message": "..." }.
 export async function readPlainTextError(response: Response, fallback: string): Promise<string> {
   try {
     const text = (await response.text()).trim();

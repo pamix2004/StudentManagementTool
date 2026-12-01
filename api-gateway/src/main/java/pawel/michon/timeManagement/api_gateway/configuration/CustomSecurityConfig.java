@@ -43,11 +43,13 @@ public class CustomSecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher("/validate"),
             PathPatternRequestMatcher.withDefaults().matcher("/logout"),
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/logout"),
-            PathPatternRequestMatcher.withDefaults().matcher("/core-service/test"),
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/login"),
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/register"),
             // Public because the activation link can be opened without being logged in, core-service checks the token in the query
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/activateAccount"),
+            // Public because a user who forgot the password, or whose account is not activated yet, has no token
+            PathPatternRequestMatcher.withDefaults().matcher("/core-service/forgotPassword"),
+            PathPatternRequestMatcher.withDefaults().matcher("/core-service/resetPassword"),
             // Public because the access token is usually already expired here, the refresh token in the body is checked by core-service
             PathPatternRequestMatcher.withDefaults().matcher("/core-service/refreshJwtToken")
     );
@@ -65,8 +67,7 @@ public class CustomSecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // 2. Allow anyone to access public routes (including /logout)
                         .requestMatchers(PUBLIC_URLS).permitAll()
-                        // Needs a valid JWT, but the account does not have to be activated yet
-                        .requestMatchers("/core-service/sendActivationMail").authenticated()
+                        // core-service issues tokens only to activated accounts, the check stays as a second line of defense
                         .anyRequest().hasAuthority(ACCOUNT_ACTIVE)
 
                 )

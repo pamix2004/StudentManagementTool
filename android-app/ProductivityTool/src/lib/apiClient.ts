@@ -43,8 +43,7 @@ function send(apiPath: string, init: RequestInit, accessToken: string | undefine
 // Requests that need a new token at the same time share one refresh, so the refresh token is exchanged only once.
 let refreshInProgress: Promise<boolean> | null = null;
 
-// Returns true when new tokens were saved. Also used by the activation screen,
-// because only a new access token tells whether the account was activated in the meantime.
+// Returns true when new tokens were saved.
 export function refreshTokens(): Promise<boolean> {
   refreshInProgress ??= exchangeRefreshToken().finally(() => {
     refreshInProgress = null;
