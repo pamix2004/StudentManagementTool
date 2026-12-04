@@ -1,9 +1,14 @@
 .idea/
 *.iml
 *.env*
-**/README.md
 **/CLAUDE.md
 
 .next/
 target/
 android-app/ProductivityTool/.claude/settings.json
+
+node_modules/
+/package.json
+/package-lock.json
+.flowbite-react/
+.vscode/
