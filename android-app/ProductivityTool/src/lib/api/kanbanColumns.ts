@@ -82,6 +82,40 @@ export async function updateKanbanColumnTitle(columnId: number, title: string): 
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
+// PATCH /core-service/kanbanColumn/{columnId}/wipLimit with { "wipLimit": 5 } answers with the updated column.
+// null removes the limit.
+export async function updateKanbanColumnWipLimit(columnId: number, wipLimit: number | null): Promise<SaveKanbanColumnResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${COLUMNS_URL}/${columnId}/wipLimit`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ wipLimit: wipLimit }),
+    });
+  } catch {
+    return { ok: false, message: "Could not save the WIP limit. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, column: await response.json() };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, message: "Your session has expired. Please log in again." };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This column no longer exists. Please refresh the board." };
+  }
+
+  // 400 means the limit is not between 1 and 25.
+  if (response.status >= 400 && response.status < 500) {
+    return { ok: false, message: await readErrorMessage(response, "Please check the entered WIP limit.") };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
 // PATCH /core-service/kanbanColumn/{columnId}/position with { "position": "..." } answers with the moved column.
 export async function updateKanbanColumnPosition(columnId: number, position: string): Promise<SaveKanbanColumnResult> {
   let response: Response;

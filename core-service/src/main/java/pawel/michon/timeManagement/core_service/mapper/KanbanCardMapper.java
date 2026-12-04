@@ -27,7 +27,13 @@ public class KanbanCardMapper {
         //The database returns the rows in no particular order, sorting keeps the tags in the same place every time
         tags.sort(Comparator.comparing(TagDto::name));
 
+        //An archived card is not in any column, then kanbanColumnId (and position) are null
+        Long kanbanColumnId = null;
+        if(card.getKanbanColumn() != null){
+            kanbanColumnId = card.getKanbanColumn().getId();
+        }
+
         return new KanbanCardDisplayDto(card.getId(), card.getTitle(), card.getDescription(), card.getDeadline(),
-                card.getPriority(), card.isArchived(), card.getPosition(), card.getKanbanColumn().getId(), tags);
+                card.getPriority(), card.isArchived(), card.getArchivedAt(), card.getPosition(), kanbanColumnId, tags);
     }
 }

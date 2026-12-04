@@ -41,6 +41,9 @@ type Props = {
   onRemoveTag: (tagId: number) => Promise<string | null>;
   // Moves the card to the bottom of another column. Returns an error message, or null when it worked.
   onMove: (columnId: number) => Promise<string | null>;
+  // Moves the card to the archive of the board (it is unlinked from its column). Returns an error message,
+  // or null when it worked (then the screen closes the details).
+  onArchive: () => Promise<string | null>;
   // Deletes the card. Returns an error message, or null when it worked (then the screen closes the details).
   onDelete: () => Promise<string | null>;
   onClose: () => void;
@@ -48,7 +51,8 @@ type Props = {
 
 // Opened by tapping a card. Shows the whole card and lets the user change its title, description, deadline,
 // priority and tags. Title and description are saved with the Save button, the deadline, priority, tags
-// and the column are saved right away. The "Delete card" button at the bottom asks for confirmation first.
+// and the column are saved right away. At the bottom the card can be archived (it can be restored from the
+// archive of the board later) or deleted; "Delete card" asks for confirmation first.
 export default function KanbanCardDetails({
   card,
   columns,
@@ -58,6 +62,7 @@ export default function KanbanCardDetails({
   onAddTag,
   onRemoveTag,
   onMove,
+  onArchive,
   onDelete,
   onClose,
 }: Props) {
@@ -89,6 +94,8 @@ export default function KanbanCardDetails({
   // True while the card is being deleted.
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // True while the card is being archived.
+  const [isArchiving, setIsArchiving] = useState(false);
 
   const columnTitle = columns.find((column) => column.id === card.kanbanColumnId)?.title ?? null;
 
@@ -228,9 +235,26 @@ export default function KanbanCardDetails({
     }
   }
 
-  // Also called by the Android back button. Ignored while saving or deleting, so the result of the request is not lost.
+  // Not confirmed, because an archived card can be restored from the archive of the board.
+  // Archive errors are shown in the same place as delete errors, right above both buttons.
+  async function handleArchive() {
+    if (isArchiving || isDeleting) {
+      return;
+    }
+
+    setIsArchiving(true);
+    setDeleteError(null);
+    const message = await onArchive();
+    // On success the screen removes the card and closes the details, so the state only changes after an error.
+    if (message !== null) {
+      setDeleteError(message);
+      setIsArchiving(false);
+    }
+  }
+
+  // Also called by the Android back button. Ignored while saving, archiving or deleting, so the result of the request is not lost.
   function handleClose() {
-    if (!isSaving && !isDeleting) {
+    if (!isSaving && !isDeleting && !isArchiving) {
       onClose();
     }
   }
@@ -299,6 +323,16 @@ export default function KanbanCardDetails({
     );
   }
 
+  let archiveButtonContent;
+  if (isArchiving) {
+    archiveButtonContent = <ActivityIndicator color="#C2652A" />;
+  } else {
+    archiveButtonContent = <Text style={[styles.deleteText, { color: "#7A4A26" }]}>Archive card</Text>;
+  }
+
+  // While one of the requests at the bottom runs, the other buttons are disabled.
+  const isBusy = isSaving || isDeleting || isArchiving;
+
   let deleteButtonContent;
   if (isDeleting) {
     deleteButtonContent = <ActivityIndicator color="#B3261E" />;
@@ -314,13 +348,13 @@ export default function KanbanCardDetails({
         style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
       >
         <View style={styles.header}>
-          <Pressable onPress={handleClose} disabled={isSaving || isDeleting} hitSlop={8}>
+          <Pressable onPress={handleClose} disabled={isBusy} hitSlop={8}>
             <Text style={styles.headerAction}>Cancel</Text>
           </Pressable>
 
           <Text style={styles.heading}>Card</Text>
 
-          <Pressable onPress={handleSave} disabled={isSaving || isDeleting} hitSlop={8}>
+          <Pressable onPress={handleSave} disabled={isBusy} hitSlop={8}>
             {isSaving ? (
               <ActivityIndicator color="#C2652A" />
             ) : (
@@ -495,9 +529,17 @@ export default function KanbanCardDetails({
           <View style={styles.section}>
             {deleteError !== null && <Text style={styles.error}>{deleteError}</Text>}
             <Pressable
-              style={[styles.deleteButton, (isSaving || isDeleting) && styles.disabled]}
+              style={[styles.deleteButton, { borderColor: "#E8D5C4" }, isBusy && styles.disabled]}
+              onPress={handleArchive}
+              disabled={isBusy}
+              accessibilityRole="button"
+            >
+              {archiveButtonContent}
+            </Pressable>
+            <Pressable
+              style={[styles.deleteButton, isBusy && styles.disabled]}
               onPress={confirmDelete}
-              disabled={isSaving || isDeleting}
+              disabled={isBusy}
               accessibilityRole="button"
             >
               {deleteButtonContent}

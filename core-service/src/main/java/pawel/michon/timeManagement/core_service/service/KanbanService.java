@@ -81,7 +81,7 @@ public class KanbanService {
         //Deleted from the bottom up: cards, then columns, then the board, so no foreign key points to a deleted row.
         //The cards are deleted through JPA, so CascadeType.REMOVE on cardTags also deletes their rows in kanban_cards_tags.
         //This way it does not depend on the foreign keys in the database having ON DELETE CASCADE
-        List<KanbanCard> cards = kanbanCardRepository.findByKanbanColumnKanban(kanban);
+        List<KanbanCard> cards = kanbanCardRepository.findByKanban(kanban);
         kanbanCardRepository.deleteAll(cards);
 
         List<KanbanColumn> columns = kanbanColumnRepository.findByKanban(kanban);

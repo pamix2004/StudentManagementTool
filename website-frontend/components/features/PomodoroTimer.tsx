@@ -7,12 +7,13 @@ import {
   acknowledgePomodoroAction,
   getPomodoroAction,
   pausePomodoroAction,
+  resetPomodoroAction,
   resumePomodoroAction,
   startPomodoroAction,
 } from "@/app/pomodoro/actions";
 import type { PomodoroActionResult } from "@/lib/api/pomodoro";
 import { isSamePomodoro, isSameTime, isSessionActive } from "@/lib/pomodoroSession";
-import type { PomodoroDto } from "@/lib/types";
+import type { PomodoroDto, PomodoroTimerKind } from "@/lib/types";
 import type { PomodoroWorkerMessage, PomodoroWorkerRequest } from "@/components/features/pomodoroWorker";
 
 const ALARM_LENGTH_SECONDS = 60;
@@ -21,6 +22,8 @@ const ALARM_VOLUME = 0.2;
 const MIN_DURATION_MINUTES = 1;
 const MAX_DURATION_MINUTES = 60;
 const DEFAULT_DURATION_MINUTES = "25";
+// Same fixed break length as in the Android app.
+const BREAK_DURATION_MINUTES = 5;
 
 const secondaryButtonClass =
   "rounded-md border border-peach bg-cream px-3 py-1.5 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach disabled:cursor-not-allowed disabled:opacity-50";
@@ -90,6 +93,14 @@ function validateDuration(minutesText: string): string | null {
   return null;
 }
 
+// Name of the session kind shown in the status line, e.g. "Break. Ends at 14:05."
+function getKindText(kind: PomodoroTimerKind): string {
+  if (kind === "BREAK") {
+    return "Break";
+  }
+  return "Focus time";
+}
+
 function stopAlarmSound(oscillatorRef: RefObject<OscillatorNode | null>): void {
   if (oscillatorRef.current !== null) {
     oscillatorRef.current.stop();
@@ -106,13 +117,13 @@ type PomodoroTimerProps = {
 export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
   // The minutes field is kept as text, so the user can clear it while typing.
   const [minutesText, setMinutesText] = useState(DEFAULT_DURATION_MINUTES);
+  // Which kind of session the start form starts: a focus session of the typed length or a fixed-length break.
+  const [selectedKind, setSelectedKind] = useState<PomodoroTimerKind>("FOCUS");
   // True while a request to the backend is in progress, the buttons are disabled meanwhile.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The timer as last returned by the backend, null when there is no running or paused session.
   const [pomodoro, setPomodoro] = useState<PomodoroDto | null>(initialPomodoro);
-  // True after "Start over" on a paused session: the form is shown, but the paused session is kept.
-  const [showForm, setShowForm] = useState(false);
   // null until the worker sends its first message: the time left depends on the browser's clock.
   const [millisecondsLeft, setMillisecondsLeft] = useState<number | null>(null);
   const [alarmRinging, setAlarmRinging] = useState(false);
@@ -223,8 +234,8 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
       const newPomodoro: PomodoroDto = JSON.parse(event.data);
       const current = pomodoroRef.current;
 
-      // The session was reset on another device (e.g. "Reset" in the Android app): ACKNOWLEDGED without an end time.
-      // A tab showing a running or paused session goes back to the start form.
+      // The session was reset on some device ("Reset" in another tab or in the Android app):
+      // ACKNOWLEDGED without an end time. A tab showing a running or paused session goes back to the start form.
       if (newPomodoro.status === "ACKNOWLEDGED" && newPomodoro.expires_at === null) {
         if (current === null) {
           return;
@@ -233,7 +244,6 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
         setAlarmRinging(false);
         setSoundBlocked(false);
         setError(null);
-        setShowForm(false);
         setMillisecondsLeft(null);
         setPomodoro(null);
         return;
@@ -261,7 +271,6 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
         return;
       }
       setError(null);
-      setShowForm(false);
       setMillisecondsLeft(null);
       setPomodoro(newPomodoro);
     });
@@ -293,15 +302,13 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
   function showPomodoro(newPomodoro: PomodoroDto | null): void {
     // The same state may already have arrived through the live updates, nothing to change then.
     if (isSamePomodoro(pomodoroRef.current, newPomodoro)) {
-      setShowForm(false);
       return;
     }
     setMillisecondsLeft(null);
-    setShowForm(false);
     setPomodoro(newPomodoro);
   }
 
-  // Start, pause and resume all answer with the new timer state, so they are handled the same way.
+  // Start, pause, resume, acknowledge and reset all answer with the new timer state, so they are handled the same way.
   async function handleActionResult(result: PomodoroActionResult): Promise<void> {
     if (result.ok) {
       const newPomodoro = result.pomodoro;
@@ -326,19 +333,33 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     }
   }
 
+  async function startSession(kind: PomodoroTimerKind, durationMinutes: number): Promise<void> {
+    setBusy(true);
+    const result = await startPomodoroAction(kind, durationMinutes);
+    await handleActionResult(result);
+    setBusy(false);
+  }
+
   async function handleStart(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+
+    if (selectedKind === "BREAK") {
+      await startSession("BREAK", BREAK_DURATION_MINUTES);
+      return;
+    }
 
     const validationError = validateDuration(minutesText);
     if (validationError !== null) {
       setError(validationError);
       return;
     }
+    await startSession("FOCUS", Number(minutesText));
+  }
 
-    setBusy(true);
-    const result = await startPomodoroAction(Number(minutesText));
-    await handleActionResult(result);
-    setBusy(false);
+  // "Start break" right after a finished focus session, without going through the form.
+  async function handleStartBreak(): Promise<void> {
+    setError(null);
+    await startSession("BREAK", BREAK_DURATION_MINUTES);
   }
 
   async function handlePause(): Promise<void> {
@@ -372,16 +393,29 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     showPomodoro(null);
   }
 
-  // Shows the form instead of the paused session. The paused session stays on the server
-  // until a new one is started, so the user can still go back to it.
-  function handleStartOver(): void {
+  function handleSelectKind(kind: PomodoroTimerKind): void {
     setError(null);
-    setShowForm(true);
+    setSelectedKind(kind);
   }
 
-  function handleBackToPaused(): void {
-    setError(null);
-    setShowForm(false);
+  // Cancels the running or paused session on the server. The backend pushes the reset to every other
+  // tab and device, so they go back to their start form too.
+  async function handleReset(): Promise<void> {
+    setBusy(true);
+    const result = await resetPomodoroAction();
+    if (result.ok) {
+      // The answer is ACKNOWLEDGED without an end time, which this page shows as the start form.
+      // Clearing the session ends the worker effect, and its cleanup stops the sound.
+      setError(null);
+      setAlarmRinging(false);
+      setSoundBlocked(false);
+      // Next time the form offers the same kind of session that was just cancelled, like the Android app.
+      setSelectedKind(result.pomodoro.kind);
+      showPomodoro(null);
+    } else {
+      await handleActionResult(result);
+    }
+    setBusy(false);
   }
 
   let errorMessage: ReactNode = null;
@@ -408,29 +442,51 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     );
   }
 
-  if (pomodoro === null || showForm) {
+  let resetLabel = "Reset";
+  if (busy) {
+    resetLabel = "Resetting...";
+  }
+
+  // Buttons after a finished session. After focus time the next step is usually a break.
+  function renderFinishedButtons(finishedKind: PomodoroTimerKind): ReactNode {
+    let startBreakButton: ReactNode = null;
+    if (finishedKind === "FOCUS") {
+      startBreakButton = (
+        <button type="button" onClick={handleStartBreak} disabled={busy} className={primaryButtonClass}>
+          Start {BREAK_DURATION_MINUTES}-minute break
+        </button>
+      );
+    }
+    return (
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        {startBreakButton}
+        <button type="button" onClick={handleStartNewSession} disabled={busy} className={secondaryButtonClass}>
+          Start a new session
+        </button>
+      </div>
+    );
+  }
+
+  if (pomodoro === null) {
     let startLabel = "Start";
     if (busy) {
       startLabel = "Starting...";
     }
 
-    // Only shown after "Start over" on a paused session.
-    let backToPaused: ReactNode = null;
-    if (pomodoro !== null) {
-      backToPaused = (
-        <div className="mt-4 flex flex-col items-start gap-2">
-          <p className="text-sm text-stone-500">Starting a new session discards the paused one.</p>
-          <button type="button" onClick={handleBackToPaused} disabled={busy} className={secondaryButtonClass}>
-            Back to paused session
-          </button>
-        </div>
-      );
+    // The selected kind looks like the primary button, the other one like a secondary button.
+    let focusOptionClass = secondaryButtonClass;
+    let breakOptionClass = secondaryButtonClass;
+    if (selectedKind === "FOCUS") {
+      focusOptionClass = primaryButtonClass;
+    } else {
+      breakOptionClass = primaryButtonClass;
     }
 
-    // noValidate: the browser's own min/max popup is skipped, so the message above is always used.
-    return (
-      <div className="mx-auto max-w-sm rounded-md border border-peach bg-sand p-6 shadow-sm">
-        <form onSubmit={handleStart} noValidate className="flex flex-col gap-2">
+    // A focus session has a length typed by the user, a break always lasts BREAK_DURATION_MINUTES.
+    let lengthRow: ReactNode;
+    if (selectedKind === "FOCUS") {
+      lengthRow = (
+        <>
           <label htmlFor="pomodoro-minutes" className="text-sm text-stone-600">
             Session length (minutes, {MIN_DURATION_MINUTES}–{MAX_DURATION_MINUTES})
           </label>
@@ -449,9 +505,46 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
               {startLabel}
             </button>
           </div>
+        </>
+      );
+    } else {
+      lengthRow = (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-stone-600">Break length: {BREAK_DURATION_MINUTES} minutes</p>
+          <button type="submit" disabled={busy} className={primaryButtonClass}>
+            {startLabel}
+          </button>
+        </div>
+      );
+    }
+
+    // noValidate: the browser's own min/max popup is skipped, so the message above is always used.
+    return (
+      <div className="mx-auto max-w-sm rounded-md border border-peach bg-sand p-6 shadow-sm">
+        <form onSubmit={handleStart} noValidate className="flex flex-col gap-2">
+          <div role="group" aria-label="Session type" className="mb-2 flex gap-2">
+            <button
+              type="button"
+              aria-pressed={selectedKind === "FOCUS"}
+              onClick={() => handleSelectKind("FOCUS")}
+              disabled={busy}
+              className={focusOptionClass}
+            >
+              Focus
+            </button>
+            <button
+              type="button"
+              aria-pressed={selectedKind === "BREAK"}
+              onClick={() => handleSelectKind("BREAK")}
+              disabled={busy}
+              className={breakOptionClass}
+            >
+              Break
+            </button>
+          </div>
+          {lengthRow}
         </form>
         {errorMessage}
-        {backToPaused}
         {liveUpdatesNote}
       </div>
     );
@@ -471,13 +564,13 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     return (
       <div className="mx-auto max-w-sm rounded-md border border-peach bg-sand p-6 text-center shadow-sm">
         <p className="text-6xl font-semibold tabular-nums text-stone-600">{pausedTimeText}</p>
-        <p className="mt-2 text-stone-600">Paused.</p>
+        <p className="mt-2 text-stone-600">{getKindText(pomodoro.kind)} paused.</p>
         <div className="mt-6 flex justify-center gap-2">
           <button type="button" onClick={handleResume} disabled={busy} className={primaryButtonClass}>
             {resumeLabel}
           </button>
-          <button type="button" onClick={handleStartOver} disabled={busy} className={secondaryButtonClass}>
-            Start over
+          <button type="button" onClick={handleReset} disabled={busy} className={secondaryButtonClass}>
+            {resetLabel}
           </button>
         </div>
         {errorMessage}
@@ -492,10 +585,8 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     return (
       <div className="mx-auto max-w-sm rounded-md border border-peach bg-sand p-6 text-center shadow-sm">
         <p className="text-6xl font-semibold tabular-nums text-stone-800">{formatTime(0)}</p>
-        <p className="mt-2 text-stone-600">Session finished.</p>
-        <button type="button" onClick={handleStartNewSession} disabled={busy} className={`mt-6 ${secondaryButtonClass}`}>
-          Start a new session
-        </button>
+        <p className="mt-2 text-stone-600">{getKindText(pomodoro.kind)} finished.</p>
+        {renderFinishedButtons(pomodoro.kind)}
         {errorMessage}
         {liveUpdatesNote}
       </div>
@@ -509,14 +600,9 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
     timeText = formatTime(millisecondsLeft);
     if (millisecondsLeft > 0) {
       const endTime = new Date(runningExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      // Breaks are only started in the Android app, the website shows them like any other session.
-      let kindText = "Focus time";
-      if (pomodoro.kind === "BREAK") {
-        kindText = "Break";
-      }
-      statusText = `${kindText}. Ends at ${endTime}.`;
+      statusText = `${getKindText(pomodoro.kind)}. Ends at ${endTime}.`;
     } else {
-      statusText = "Session finished.";
+      statusText = `${getKindText(pomodoro.kind)} finished.`;
     }
   }
 
@@ -544,20 +630,21 @@ export default function PomodoroTimer({ initialPomodoro }: PomodoroTimerProps) {
       </div>
     );
   } else if (millisecondsLeft === 0) {
-    bottomPanel = (
-      <button type="button" onClick={handleStartNewSession} disabled={busy} className={`mt-6 ${secondaryButtonClass}`}>
-        Start a new session
-      </button>
-    );
+    bottomPanel = renderFinishedButtons(pomodoro.kind);
   } else if (millisecondsLeft !== null) {
     let pauseLabel = "Pause";
     if (busy) {
       pauseLabel = "Pausing...";
     }
     bottomPanel = (
-      <button type="button" onClick={handlePause} disabled={busy} className={`mt-6 ${secondaryButtonClass}`}>
-        {pauseLabel}
-      </button>
+      <div className="mt-6 flex justify-center gap-2">
+        <button type="button" onClick={handlePause} disabled={busy} className={secondaryButtonClass}>
+          {pauseLabel}
+        </button>
+        <button type="button" onClick={handleReset} disabled={busy} className={secondaryButtonClass}>
+          {resetLabel}
+        </button>
+      </div>
     );
   }
 

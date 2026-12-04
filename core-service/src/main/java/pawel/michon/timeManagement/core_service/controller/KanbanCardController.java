@@ -33,6 +33,13 @@ public class KanbanCardController {
         return new ResponseEntity<>(cards.stream().map(kanbanCardMapper::toDto).toList(), HttpStatus.OK);
     }
 
+    //The archive of a board, the most recently archived cards first. Loaded only when the user opens the archive
+    @GetMapping("/board/{kanbanBoardId}/archived")
+    public ResponseEntity<List<KanbanCardDisplayDto>> getArchivedKanbanCards(@RequestHeader("x-user-id") Integer userId, @PathVariable("kanbanBoardId") Integer kanbanBoardId){
+        List<KanbanCard> cards = kanbanCardService.getArchivedKanbanCards(userId, kanbanBoardId);
+        return new ResponseEntity<>(cards.stream().map(kanbanCardMapper::toDto).toList(), HttpStatus.OK);
+    }
+
     @PostMapping()
     public ResponseEntity<KanbanCardDisplayDto> addKanbanCard(@RequestHeader("x-user-id") Integer userId, @RequestBody AddKanbanCardDto cardDto){
         KanbanCard card = kanbanCardService.addKanbanCard(userId, cardDto);
@@ -42,6 +49,20 @@ public class KanbanCardController {
     @PostMapping("/{cardId}/move")
     public ResponseEntity<KanbanCardDisplayDto> moveKanbanCard(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody MoveKanbanCardDto moveDto){
         KanbanCard card = kanbanCardService.moveKanbanCard(userId, cardId, moveDto);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
+    }
+
+    //Takes the card off the board and unlinks it from its column. Returns the archived card (kanbanColumnId and position are null)
+    @PostMapping("/{cardId}/archive")
+    public ResponseEntity<KanbanCardDisplayDto> archiveKanbanCard(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId){
+        KanbanCard card = kanbanCardService.archiveKanbanCard(userId, cardId);
+        return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
+    }
+
+    //Puts an archived card back into a column of its board. Same body as /move: { "kanbanColumnId": 3, "position": "a5" }
+    @PostMapping("/{cardId}/restore")
+    public ResponseEntity<KanbanCardDisplayDto> restoreKanbanCard(@RequestHeader("x-user-id") Integer userId, @PathVariable("cardId") Long cardId, @RequestBody MoveKanbanCardDto restoreDto){
+        KanbanCard card = kanbanCardService.restoreKanbanCard(userId, cardId, restoreDto);
         return new ResponseEntity<>(kanbanCardMapper.toDto(card), HttpStatus.OK);
     }
 

@@ -1,6 +1,6 @@
 import { fetchApi, readErrorMessage } from "@/lib/apiClient";
 import { API_URL } from "@/lib/config";
-import type { KanbanCard, KanbanCardPriority } from "@/lib/types";
+import type { ArchivedKanbanCard, KanbanCard, KanbanCardPriority } from "@/lib/types";
 
 const CARDS_URL = `${API_URL}/core-service/kanbanCard`;
 
@@ -40,6 +40,58 @@ export async function getKanbanCards(kanbanBoardId: number): Promise<GetKanbanCa
   }
 
   return { ok: false, message: `Could not load the cards (status ${response.status}).` };
+}
+
+export type GetArchivedKanbanCardsResult =
+  | { ok: true; cards: ArchivedKanbanCard[] }
+  | { ok: false; message: string };
+
+// GET /core-service/kanbanCard/board/{id}/archived returns the archive of a board, the most recently archived cards first.
+export async function getArchivedKanbanCards(kanbanBoardId: number): Promise<GetArchivedKanbanCardsResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${CARDS_URL}/board/${kanbanBoardId}/archived`);
+  } catch {
+    return { ok: false, message: "Could not load the archive. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, cards: await response.json() };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, message: "Your session has expired. Please log in again." };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This board was not found." };
+  }
+
+  return { ok: false, message: `Could not load the archive (status ${response.status}).` };
+}
+
+export type ArchiveKanbanCardResult =
+  | { ok: true; card: ArchivedKanbanCard }
+  | { ok: false; message: string };
+
+// POST /core-service/kanbanCard/{cardId}/archive unlinks the card from its column and answers with the archived card.
+export async function archiveKanbanCard(cardId: number): Promise<ArchiveKanbanCardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${CARDS_URL}/${cardId}/archive`, { method: "POST" });
+  } catch {
+    return { ok: false, message: "Could not archive the card. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, card: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This card no longer exists. Please refresh the board." };
+  }
+
+  return { ok: false, message: await readSaveError(response, "The card could not be archived.") };
 }
 
 export type SaveKanbanCardResult =
@@ -102,6 +154,36 @@ export async function moveKanbanCard(cardId: number, kanbanColumnId: number, pos
   }
 
   return { ok: false, message: await readSaveError(response, "The new position was rejected.") };
+}
+
+// POST /core-service/kanbanCard/{cardId}/restore with { kanbanColumnId, position }, the same body as /move.
+// Puts an archived card back into a column of its board and answers with the card as it is on the board now.
+export async function restoreKanbanCard(cardId: number, kanbanColumnId: number, position: string): Promise<SaveKanbanCardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${CARDS_URL}/${cardId}/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kanbanColumnId: kanbanColumnId, position: position }),
+    });
+  } catch {
+    return { ok: false, message: "Could not restore the card. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, card: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This card or column no longer exists. Please refresh the board." };
+  }
+
+  if (response.status === 409) {
+    return { ok: false, message: "The order of the cards is out of date. Please refresh the board and try again." };
+  }
+
+  // 400 also covers a card that is not archived any more, e.g. restored on the website.
+  return { ok: false, message: await readSaveError(response, "The card could not be restored.") };
 }
 
 export async function updateKanbanCardTitle(cardId: number, title: string): Promise<SaveKanbanCardResult> {

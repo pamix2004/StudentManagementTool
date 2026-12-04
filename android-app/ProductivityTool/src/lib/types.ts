@@ -58,6 +58,7 @@ export type KanbanColumn = {
 // Lowercase on purpose, the backend enum uses the same lowercase names.
 export type KanbanCardPriority = "low" | "medium" | "high";
 
+// A card on the board. The board endpoint never returns archived cards, so a card here always has a column and a position.
 export type KanbanCard = {
   id: number;
   title: string;
@@ -66,10 +67,28 @@ export type KanbanCard = {
   deadline: string | null;
   priority: KanbanCardPriority | null;
   archived: boolean;
+  // When the card was archived, null for cards on the board.
+  archivedAt: string | null;
   // Fractional index key, cards are ordered by it inside their column.
   position: string;
   kanbanColumnId: number;
   // Sorted by name by the backend.
+  tags: Tag[];
+};
+
+// The same KanbanCardDisplayDto, but for a card in the archive of a board. Archiving unlinks the card
+// from its column, so it has no column and no position until it is restored.
+export type ArchivedKanbanCard = {
+  id: number;
+  title: string;
+  description: string | null;
+  deadline: string | null;
+  priority: KanbanCardPriority | null;
+  archived: boolean;
+  // e.g. "2026-12-04T15:30:00.123456"
+  archivedAt: string | null;
+  position: null;
+  kanbanColumnId: null;
   tags: Tag[];
 };
 

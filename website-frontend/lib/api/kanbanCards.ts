@@ -1,6 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import { fetchApi, readErrorMessage } from "@/lib/apiClient";
-import type { KanbanCard, KanbanCardPriority } from "@/lib/types";
+import type { ArchivedKanbanCard, KanbanCard, KanbanCardPriority } from "@/lib/types";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
@@ -37,6 +37,107 @@ export async function getKanbanCards(kanbanBoardId: number): Promise<GetKanbanCa
   }
 
   return { ok: false, message: `Could not load the cards (status ${response.status}).` };
+}
+
+export type GetArchivedKanbanCardsResult =
+  | { ok: true; cards: ArchivedKanbanCard[] }
+  | { ok: false; message: string };
+
+// The archive of a board: GET /core-service/kanbanCard/board/{id}/archived, the most recently archived cards first.
+export async function getArchivedKanbanCards(kanbanBoardId: number): Promise<GetArchivedKanbanCardsResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/kanbanCard/board/${kanbanBoardId}/archived`);
+  } catch (err) {
+    // redirect() / forbidden() work by throwing, so they must not be swallowed here.
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not load the archive. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, cards: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This board was not found." };
+  }
+
+  return { ok: false, message: `Could not load the archive (status ${response.status}).` };
+}
+
+export type ArchiveKanbanCardResult =
+  | { ok: true; card: ArchivedKanbanCard }
+  | { ok: false; message: string };
+
+// POST /core-service/kanbanCard/{cardId}/archive. The backend unlinks the card from its column
+// and answers with the archived card.
+export async function archiveKanbanCard(cardId: number): Promise<ArchiveKanbanCardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/kanbanCard/${cardId}/archive`, { method: "POST" });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not archive the card. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, card: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This card no longer exists. Please reload the page." };
+  }
+
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please reload the page.");
+    return { ok: false, message: `Could not archive the card: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
+export type RestoreKanbanCardResult =
+  | { ok: true; card: KanbanCard }
+  | { ok: false; message: string };
+
+// POST /core-service/kanbanCard/{cardId}/restore with { kanbanColumnId, position }, the same body as /move.
+// Puts an archived card back into a column of its board and answers with the card as it is on the board now.
+export async function restoreKanbanCard(
+  cardId: number,
+  kanbanColumnId: number,
+  position: string,
+): Promise<RestoreKanbanCardResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/kanbanCard/${cardId}/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kanbanColumnId: kanbanColumnId, position: position }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not restore the card. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, card: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This card or column no longer exists. Please reload the page." };
+  }
+
+  if (response.status === 409) {
+    return { ok: false, message: "The order of the cards is out of date. Please reload the page and try again." };
+  }
+
+  // 400 also covers a card that is not archived any more, e.g. restored on another device.
+  if (response.status >= 400 && response.status < 500) {
+    const reason = await readErrorMessage(response, "Please reload the page.");
+    return { ok: false, message: `Could not restore the card: ${reason}` };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
 export type CreateKanbanCardResult =

@@ -2,17 +2,34 @@ import { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, Text, TextInput, View } from "react-native";
 import { dialogStyles as styles } from "@/components/kanban/dialogStyles";
 import { MAX_TITLE_LENGTH, MAX_WIP_LIMIT, MIN_WIP_LIMIT } from "@/lib/kanban";
+import type { KanbanColumn } from "@/lib/types";
 
 type Props = {
+  // The column being edited, or null when a new column is added.
+  column: KanbanColumn | null;
   // Saves the column and returns an error message, or null when it was saved.
-  onAdd: (title: string, wipLimit: number | null) => Promise<string | null>;
+  onSave: (title: string, wipLimit: number | null) => Promise<string | null>;
   onClose: () => void;
 };
 
-// Asks for the title and the optional WIP limit (the most cards the column should hold) of a new column.
-export default function AddKanbanColumnDialog({ onAdd, onClose }: Props) {
-  const [title, setTitle] = useState("");
-  const [wipLimit, setWipLimit] = useState("");
+// Asks for the title and the optional WIP limit (the most cards the column should hold) of a column.
+// Used both for adding a new column and for editing an existing one, then the fields start with its values.
+export default function KanbanColumnDialog({ column, onSave, onClose }: Props) {
+  let initialTitle = "";
+  let initialWipLimit = "";
+  let heading = "New column";
+  let saveLabel = "Add";
+  if (column !== null) {
+    initialTitle = column.title;
+    if (column.wipLimit !== null) {
+      initialWipLimit = String(column.wipLimit);
+    }
+    heading = "Edit column";
+    saveLabel = "Save";
+  }
+
+  const [title, setTitle] = useState(initialTitle);
+  const [wipLimit, setWipLimit] = useState(initialWipLimit);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -36,7 +53,7 @@ export default function AddKanbanColumnDialog({ onAdd, onClose }: Props) {
     setError(null);
     setIsSaving(true);
 
-    const message = await onAdd(trimmedTitle, limit);
+    const message = await onSave(trimmedTitle, limit);
     if (message) {
       setError(message);
       setIsSaving(false);
@@ -57,7 +74,7 @@ export default function AddKanbanColumnDialog({ onAdd, onClose }: Props) {
     <Modal visible transparent animationType="fade" onRequestClose={handleClose}>
       <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
         <View style={styles.dialog}>
-          <Text style={styles.heading}>New column</Text>
+          <Text style={styles.heading}>{heading}</Text>
 
           <TextInput
             style={styles.input}
@@ -92,7 +109,7 @@ export default function AddKanbanColumnDialog({ onAdd, onClose }: Props) {
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
             <Pressable style={styles.saveButton} onPress={handleAdd} disabled={isSaving}>
-              {isSaving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.saveText}>Add</Text>}
+              {isSaving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.saveText}>{saveLabel}</Text>}
             </Pressable>
           </View>
         </View>

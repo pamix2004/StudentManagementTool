@@ -8,6 +8,7 @@ import pawel.michon.timeManagement.core_service.dto.AddKanbanColumnDto;
 import pawel.michon.timeManagement.core_service.dto.KanbanColumnDisplayDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnPositionDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnTitleDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnWipLimitDto;
 import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
 import pawel.michon.timeManagement.core_service.mapper.KanbanColumnMapper;
 import pawel.michon.timeManagement.core_service.service.KanbanColumnService;
@@ -46,6 +47,14 @@ public class KanbanColumnController {
     @PatchMapping("/{columnId}/title")
     public ResponseEntity<KanbanColumnDisplayDto> updateKanbanColumnTitle(@RequestHeader("x-user-id") Integer userId, @PathVariable("columnId") Long columnId, @RequestBody UpdateKanbanColumnTitleDto titleDto){
         KanbanColumn column = kanbanColumnService.updateKanbanColumnTitle(userId, columnId, titleDto);
+        return new ResponseEntity<>(kanbanColumnMapper.KanbanToDto(column), HttpStatus.OK);
+    }
+
+    //Sending {"wipLimit": null} removes the limit. A number that does not fit into a byte is answered with 400
+    //by Spring before this method is called
+    @PatchMapping("/{columnId}/wipLimit")
+    public ResponseEntity<KanbanColumnDisplayDto> updateKanbanColumnWipLimit(@RequestHeader("x-user-id") Integer userId, @PathVariable("columnId") Long columnId, @RequestBody UpdateKanbanColumnWipLimitDto wipLimitDto){
+        KanbanColumn column = kanbanColumnService.updateKanbanColumnWipLimit(userId, columnId, wipLimitDto);
         return new ResponseEntity<>(kanbanColumnMapper.KanbanToDto(column), HttpStatus.OK);
     }
 

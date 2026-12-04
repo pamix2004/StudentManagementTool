@@ -165,7 +165,7 @@ public class StatisticsService {
     private KanbanStatistics getKanbanStatistics(User user) {
         List<Kanban> boards = kanbanRepository.findByUser(user);
         List<KanbanColumn> columns = kanbanColumnRepository.findByKanbanUser(user);
-        List<KanbanCard> cards = kanbanCardRepository.findByKanbanColumnKanbanUserAndArchivedFalse(user);
+        List<KanbanCard> cards = kanbanCardRepository.findByKanbanUserAndArchivedFalse(user);
         LocalDateTime now = LocalDateTime.now();
 
         //column id -> number of its cards

@@ -14,7 +14,8 @@ type Props = {
   height: number;
   isRefreshing: boolean;
   onRefresh: () => void;
-  onRename: () => void;
+  // Opens the dialog that edits the title and the WIP limit of the column.
+  onEdit: () => void;
   // Asks for confirmation and deletes the column, the screen does both.
   onDelete: () => void;
   // True while the column is being deleted, then a spinner is shown instead of "Delete".
@@ -35,7 +36,7 @@ export default function KanbanColumnView({
   height,
   isRefreshing,
   onRefresh,
-  onRename,
+  onEdit,
   onDelete,
   isDeleting,
   onAddCard,
@@ -80,8 +81,8 @@ export default function KanbanColumnView({
         <Text style={[styles.count, isOverLimit && styles.countOverLimit]}>
           {column.wipLimit === null ? cardCount : `${cardCount} / ${column.wipLimit}`}
         </Text>
-        <Pressable onPress={onRename} disabled={isDeleting} hitSlop={8}>
-          <Text style={styles.headerAction}>Rename</Text>
+        <Pressable onPress={onEdit} disabled={isDeleting} hitSlop={8}>
+          <Text style={styles.headerAction}>Edit</Text>
         </Pressable>
         <Pressable
           onPress={onDelete}

@@ -8,6 +8,7 @@ import org.springframework.web.server.ResponseStatusException;
 import pawel.michon.timeManagement.core_service.dto.AddKanbanColumnDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnPositionDto;
 import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnTitleDto;
+import pawel.michon.timeManagement.core_service.dto.UpdateKanbanColumnWipLimitDto;
 import pawel.michon.timeManagement.core_service.entity.Kanban;
 import pawel.michon.timeManagement.core_service.entity.KanbanCard;
 import pawel.michon.timeManagement.core_service.entity.KanbanColumn;
@@ -71,9 +72,7 @@ public class KanbanColumnService {
 
 
 
-        //If WIP is below 0 or higher than 100 we can throw an error
-        if((columnDto.wipLimit() !=null) && (columnDto.wipLimit()<1 || columnDto.wipLimit()>25))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "WIP can only be between 1 and 25 ");
+        checkWipLimitIsValid(columnDto.wipLimit());
 
         checkPositionIsValid(columnDto.position());
 
@@ -140,7 +139,29 @@ public class KanbanColumnService {
     }
 
     /**
-     * Deletes a column together with all of its cards (archived ones too). The tags themselves are kept.
+     * Changes the WIP limit of a column, sending null removes it. The limit can be set below the number of cards
+     * the column already has: it is not enforced, the board only highlights a column that is over its limit.
+     * */
+    @Transactional
+    public KanbanColumn updateKanbanColumnWipLimit(Integer userId, Long columnId, UpdateKanbanColumnWipLimitDto wipLimitDto){
+        if(wipLimitDto == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "WIP limit must be specified");
+
+        checkWipLimitIsValid(wipLimitDto.wipLimit());
+
+        User user = userUtility.getUserOrThrow(userId);
+
+        //The same 404 for a missing column and someone else's column, so nobody can probe ids of other users
+        KanbanColumn column = kanbanColumnRepository.findByIdAndKanbanUser(columnId, user).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Kanban column not found or you don't have access to it"));
+
+        column.setWipLimit(wipLimitDto.wipLimit());
+        return kanbanColumnRepository.save(column);
+    }
+
+    /**
+     * Deletes a column together with all of its cards. Archived cards are not linked to any column, so they are kept
+     * in the archive of the board and can be restored to another column later. The tags themselves are kept.
      * */
     @Transactional
     public void deleteKanbanColumn(Integer userId, Long columnId){
@@ -164,6 +185,16 @@ public class KanbanColumnService {
     private static final int MAX_POSITION_LENGTH = 255;
 
     private static final int MAX_TITLE_LENGTH = 255;
+
+    private static final int MIN_WIP_LIMIT = 1;
+    private static final int MAX_WIP_LIMIT = 25;
+
+    //null means "no limit" and is always valid
+    private void checkWipLimitIsValid(Byte wipLimit){
+        if(wipLimit != null && (wipLimit < MIN_WIP_LIMIT || wipLimit > MAX_WIP_LIMIT)){
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "WIP limit can only be between " + MIN_WIP_LIMIT + " and " + MAX_WIP_LIMIT);
+        }
+    }
 
     private void checkPositionIsValid(String position){
         if(position == null || position.length() > MAX_POSITION_LENGTH || !FractionalIndexUtils.isValidFractionalIndex(position)){

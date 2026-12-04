@@ -91,7 +91,7 @@ export default function DeleteKanbanColumnModal({
 
         <p className="wrap-break-word text-sm text-stone-600">
           Delete the column <span className="font-medium text-stone-800">{column.title}</span>? {cardsText} This
-          cannot be undone.
+          cannot be undone. Archived cards are not in any column, so they stay in the archive.
         </p>
 
         <div className="flex justify-end gap-2">

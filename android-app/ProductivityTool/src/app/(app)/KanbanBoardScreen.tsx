@@ -6,7 +6,8 @@ import Animated, { useAnimatedRef } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Sortable, { type SortableGridDragEndParams } from "react-native-sortables";
 import AddKanbanCardForm, { type NewCardValues } from "@/components/kanban/AddKanbanCardForm";
-import AddKanbanColumnDialog from "@/components/kanban/AddKanbanColumnDialog";
+import KanbanColumnDialog from "@/components/kanban/KanbanColumnDialog";
+import KanbanArchiveDialog from "@/components/kanban/KanbanArchiveDialog";
 import KanbanCardDetails from "@/components/kanban/KanbanCardDetails";
 import KanbanColumnView from "@/components/kanban/KanbanColumnView";
 import TitleDialog from "@/components/kanban/TitleDialog";
@@ -14,6 +15,7 @@ import TagFilter from "@/components/TagFilter";
 import { getKanbanBoardData, updateKanbanBoardTitle } from "@/lib/api/kanbanBoards";
 import {
   addTagToKanbanCard,
+  archiveKanbanCard,
   createKanbanCard,
   deleteKanbanCard,
   getKanbanCards,
@@ -29,6 +31,7 @@ import {
   deleteKanbanColumn,
   updateKanbanColumnPosition,
   updateKanbanColumnTitle,
+  updateKanbanColumnWipLimit,
 } from "@/lib/api/kanbanColumns";
 import { MAX_COLUMNS, byPosition, positionAfterDrag } from "@/lib/kanban";
 import { matchesTagFilter } from "@/lib/tagFilter";
@@ -40,10 +43,11 @@ const SIDE_PADDING = 16;
 // Which dialog or form is open on top of the board. Only one can be open at a time.
 type OpenDialog =
   | { type: "renameBoard" }
-  | { type: "renameColumn"; columnId: number }
+  | { type: "editColumn"; columnId: number }
   | { type: "addColumn" }
   | { type: "addCard"; columnId: number }
   | { type: "card"; cardId: number }
+  | { type: "archive" }
   | null;
 
 type FetchBoardResult =
@@ -244,11 +248,25 @@ export default function KanbanBoardScreen() {
     return null;
   }
 
-  async function renameColumn(columnId: number, title: string): Promise<string | null> {
-    const result = await updateKanbanColumnTitle(columnId, title);
-    if (!result.ok) return result.message;
+  // The backend has one endpoint for the title and one for the WIP limit, only the changed ones are called.
+  // Only the changed field is copied from the answer, so a position changed by a drag in the meantime is kept.
+  async function editColumn(column: KanbanColumn, title: string, wipLimit: number | null): Promise<string | null> {
+    if (title !== column.title) {
+      const titleResult = await updateKanbanColumnTitle(column.id, title);
+      if (!titleResult.ok) {
+        return titleResult.message;
+      }
+      setColumns((current) => current.map((c) => (c.id === column.id ? { ...c, title: titleResult.column.title } : c)));
+    }
 
-    setColumns((current) => current.map((column) => (column.id === columnId ? { ...column, title: result.column.title } : column)));
+    if (wipLimit !== column.wipLimit) {
+      const wipResult = await updateKanbanColumnWipLimit(column.id, wipLimit);
+      if (!wipResult.ok) {
+        return wipResult.message;
+      }
+      setColumns((current) => current.map((c) => (c.id === column.id ? { ...c, wipLimit: wipResult.column.wipLimit } : c)));
+    }
+
     return null;
   }
 
@@ -423,6 +441,32 @@ export default function KanbanBoardScreen() {
     return null;
   }
 
+  // An archived card is not in any column, so it leaves the board like a deleted card.
+  // It is removed only after the backend archived it, like when deleting.
+  async function archiveCard(cardId: number): Promise<string | null> {
+    const result = await archiveKanbanCard(cardId);
+    if (!result.ok) {
+      return result.message;
+    }
+
+    setCards((current) => {
+      const remainingCards: KanbanCard[] = [];
+      for (const card of current) {
+        if (card.id !== cardId) {
+          remainingCards.push(card);
+        }
+      }
+      return remainingCards;
+    });
+    closeDialog();
+    return null;
+  }
+
+  // Called by the archive after the backend put a card back into a column.
+  function handleCardRestored(card: KanbanCard) {
+    setCards((current) => [...current, card].sort(byPosition));
+  }
+
   function renderDialog() {
     if (openDialog === null) return null;
 
@@ -430,21 +474,20 @@ export default function KanbanBoardScreen() {
       case "renameBoard":
         return <TitleDialog heading="Rename board" initialTitle={boardTitle} onSave={renameBoard} onClose={closeDialog} />;
 
-      case "renameColumn": {
+      case "editColumn": {
         const column = columns.find((c) => c.id === openDialog.columnId);
         if (!column) return null;
         return (
-          <TitleDialog
-            heading="Rename column"
-            initialTitle={column.title}
-            onSave={(title) => renameColumn(column.id, title)}
+          <KanbanColumnDialog
+            column={column}
+            onSave={(title, wipLimit) => editColumn(column, title, wipLimit)}
             onClose={closeDialog}
           />
         );
       }
 
       case "addColumn":
-        return <AddKanbanColumnDialog onAdd={addColumn} onClose={closeDialog} />;
+        return <KanbanColumnDialog column={null} onSave={addColumn} onClose={closeDialog} />;
 
       case "addCard": {
         const column = columns.find((c) => c.id === openDialog.columnId);
@@ -472,11 +515,23 @@ export default function KanbanBoardScreen() {
             onAddTag={(tagId) => addCardTag(card.id, tagId)}
             onRemoveTag={(tagId) => removeCardTag(card.id, tagId)}
             onMove={(columnId) => moveCardToColumn(card, columnId)}
+            onArchive={() => archiveCard(card.id)}
             onDelete={() => deleteCard(card.id)}
             onClose={closeDialog}
           />
         );
       }
+
+      case "archive":
+        return (
+          <KanbanArchiveDialog
+            kanbanBoardId={kanbanBoardId}
+            columns={columns}
+            cards={cards}
+            onRestored={handleCardRestored}
+            onClose={closeDialog}
+          />
+        );
     }
   }
 
@@ -500,6 +555,9 @@ export default function KanbanBoardScreen() {
         <>
           <View style={styles.boardHeader}>
             <Text style={styles.boardTitle}>{boardTitle}</Text>
+            <Pressable style={styles.smallButton} onPress={() => setOpenDialog({ type: "archive" })}>
+              <Text style={styles.smallButtonText}>Archive</Text>
+            </Pressable>
             <Pressable style={styles.smallButton} onPress={() => setOpenDialog({ type: "renameBoard" })}>
               <Text style={styles.smallButtonText}>Rename</Text>
             </Pressable>
@@ -555,7 +613,7 @@ export default function KanbanBoardScreen() {
                     height={columnHeight}
                     isRefreshing={isRefreshing}
                     onRefresh={handleRefresh}
-                    onRename={() => setOpenDialog({ type: "renameColumn", columnId: column.id })}
+                    onEdit={() => setOpenDialog({ type: "editColumn", columnId: column.id })}
                     onDelete={() => confirmDeleteColumn(column)}
                     isDeleting={deletingColumnId === column.id}
                     onAddCard={() => setOpenDialog({ type: "addCard", columnId: column.id })}

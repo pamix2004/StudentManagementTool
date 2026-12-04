@@ -123,6 +123,40 @@ export async function updateKanbanColumnTitle(
   return { ok: false, message: "Something went wrong on the server. Please try again later." };
 }
 
+// PATCH /core-service/kanbanColumn/{columnId}/wipLimit with { "wipLimit": 5 }. null removes the limit.
+// Answers with the whole updated column.
+export async function updateKanbanColumnWipLimit(
+  columnId: number,
+  wipLimit: number | null,
+): Promise<UpdateKanbanColumnTitleResult> {
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_URL}/core-service/kanbanColumn/${columnId}/wipLimit`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ wipLimit: wipLimit }),
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, message: "Could not save the WIP limit. Is the server running?" };
+  }
+
+  if (response.ok) {
+    return { ok: true, column: await response.json() };
+  }
+
+  if (response.status === 404) {
+    return { ok: false, message: "This column no longer exists. Please reload the page." };
+  }
+
+  // 400 means the limit is not between 1 and 25.
+  if (response.status >= 400 && response.status < 500) {
+    return { ok: false, message: await readErrorMessage(response, "Please check the entered WIP limit.") };
+  }
+
+  return { ok: false, message: "Something went wrong on the server. Please try again later." };
+}
+
 export type DeleteKanbanColumnResult = { ok: true } | { ok: false; message: string };
 
 // Deletes a column together with all of its cards.

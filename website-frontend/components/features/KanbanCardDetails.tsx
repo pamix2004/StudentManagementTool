@@ -3,11 +3,12 @@
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { KanbanCard, KanbanCardPriority, Tag } from "@/lib/types";
 import type { GetTagsResult } from "@/lib/api/tags";
-import type { DeleteKanbanCardResult, UpdateKanbanCardResult } from "@/lib/api/kanbanCards";
+import type { ArchiveKanbanCardResult, DeleteKanbanCardResult, UpdateKanbanCardResult } from "@/lib/api/kanbanCards";
 import Modal from "@/components/ui/Modal";
 import { PRIORITY_BADGE, formatDeadline, isDeadlinePassed } from "@/components/features/KanbanCardView";
 import {
   addTagToKanbanCardAction,
+  archiveKanbanCardAction,
   deleteKanbanCardAction,
   getTagsAction,
   removeTagFromKanbanCardAction,
@@ -33,7 +34,7 @@ function deadlineToInputValue(deadline: string | null): string {
 
 // The whole card in a dialog: full title and description, which the board shortens.
 // Clicking the title or the description edits it in place, like a note on the notes page.
-// The deadline, the priority and the tags are changed here too, and the card can be deleted.
+// The deadline, the priority and the tags are changed here too, and the card can be archived or deleted.
 export default function KanbanCardDetails({
   card,
   columnTitle,
@@ -43,6 +44,7 @@ export default function KanbanCardDetails({
   onAddTag,
   onRemoveTag,
   onDeleted,
+  onArchived,
   onClose,
 }: {
   card: KanbanCard;
@@ -57,6 +59,8 @@ export default function KanbanCardDetails({
   onRemoveTag: (cardId: number, tagId: number) => void;
   // Called after the backend deleted the card. The parent removes it from the board and closes the dialog.
   onDeleted: (cardId: number) => void;
+  // Called after the backend archived the card. The parent removes it from the board and closes the dialog.
+  onArchived: (cardId: number) => void;
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState<"title" | "description" | null>(null);
@@ -80,6 +84,8 @@ export default function KanbanCardDetails({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   // True while the delete request is running, so it is not sent twice.
   const [deleting, setDeleting] = useState(false);
+  // True while the archive request is running, so it is not sent twice.
+  const [archiving, setArchiving] = useState(false);
 
   // Loads the user's tags once when the dialog opens, so tags created in the meantime are included.
   // The empty dependency list means it does not run again while the dialog stays open.
@@ -315,6 +321,32 @@ export default function KanbanCardDetails({
     onDeleted(card.id);
   }
 
+  // Archiving can be undone from the archive of the board, so it is not confirmed. Like deleting, the card
+  // is removed from the board only after the backend archived it.
+  async function handleArchive(): Promise<void> {
+    if (archiving || deleting) {
+      return;
+    }
+
+    setArchiving(true);
+    setError(null);
+    let result: ArchiveKanbanCardResult;
+    try {
+      result = await archiveKanbanCardAction(card.id);
+    } catch {
+      // The action itself failed, e.g. the Next.js server cannot be reached.
+      result = { ok: false, message: "Could not archive the card. Please try again." };
+    }
+
+    if (!result.ok) {
+      setError(result.message);
+      setArchiving(false);
+      return;
+    }
+    // The parent removes the card and closes this dialog, so "archiving" stays true until then.
+    onArchived(card.id);
+  }
+
   // The confirmation is shown inside the same dialog instead of the details. Both returns start
   // with <Modal>, so React keeps the same open dialog and only swaps what is inside it.
   if (confirmingDelete) {
@@ -521,6 +553,13 @@ export default function KanbanCardDetails({
     );
   }
 
+  let archiveLabel: string;
+  if (archiving) {
+    archiveLabel = "Archiving...";
+  } else {
+    archiveLabel = "Archive";
+  }
+
   return (
     <Modal titleId={titleId} onClose={onClose}>
       {error && (
@@ -555,8 +594,17 @@ export default function KanbanCardDetails({
             {card.title}
           </h2>
         )}
-        {/* Delete and Close sit together on the right, with the same height. */}
+        {/* Archive, Delete and Close sit together on the right, with the same height. */}
         <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleArchive}
+            disabled={archiving}
+            title="Move the card to the archive of the board"
+            className="rounded-md border border-peach bg-sand px-2.5 py-1 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach disabled:cursor-wait disabled:opacity-60"
+          >
+            {archiveLabel}
+          </button>
           <button
             type="button"
             aria-label="Delete card"

@@ -6,6 +6,7 @@ import {
   deleteKanbanColumn,
   updateKanbanColumnPosition,
   updateKanbanColumnTitle,
+  updateKanbanColumnWipLimit,
   type CreateKanbanColumnResult,
   type DeleteKanbanColumnResult,
   type UpdateKanbanColumnPositionResult,
@@ -14,18 +15,24 @@ import {
 import { updateKanbanBoardTitle, type UpdateKanbanBoardTitleResult } from "@/lib/api/kanbanBoards";
 import {
   addTagToKanbanCard,
+  archiveKanbanCard,
   createKanbanCard,
   deleteKanbanCard,
+  getArchivedKanbanCards,
   moveKanbanCard,
   removeTagFromKanbanCard,
+  restoreKanbanCard,
   updateKanbanCardDeadline,
   updateKanbanCardDescription,
   updateKanbanCardPriority,
   updateKanbanCardTitle,
+  type ArchiveKanbanCardResult,
   type CreateKanbanCardResult,
   type DeleteKanbanCardResult,
+  type GetArchivedKanbanCardsResult,
   type MoveKanbanCardResult,
   type NewKanbanCard,
+  type RestoreKanbanCardResult,
   type UpdateKanbanCardResult,
 } from "@/lib/api/kanbanCards";
 import { getTags, type GetTagsResult } from "@/lib/api/tags";
@@ -63,6 +70,14 @@ export async function updateKanbanColumnTitleAction(
   }
 
   return updateKanbanColumnTitle(columnId, trimmedTitle);
+}
+
+// null removes the WIP limit of the column.
+export async function updateKanbanColumnWipLimitAction(
+  columnId: number,
+  wipLimit: number | null,
+): Promise<UpdateKanbanColumnTitleResult> {
+  return updateKanbanColumnWipLimit(columnId, wipLimit);
 }
 
 export async function deleteKanbanColumnAction(columnId: number): Promise<DeleteKanbanColumnResult> {
@@ -154,4 +169,22 @@ export async function removeTagFromKanbanCardAction(cardId: number, tagId: numbe
 
 export async function deleteKanbanCardAction(cardId: number): Promise<DeleteKanbanCardResult> {
   return deleteKanbanCard(cardId);
+}
+
+// Loaded only when the user opens the archive of the board.
+export async function getArchivedKanbanCardsAction(kanbanBoardId: number): Promise<GetArchivedKanbanCardsResult> {
+  return getArchivedKanbanCards(kanbanBoardId);
+}
+
+export async function archiveKanbanCardAction(cardId: number): Promise<ArchiveKanbanCardResult> {
+  return archiveKanbanCard(cardId);
+}
+
+// position is calculated by the client, after the last card of the chosen column.
+export async function restoreKanbanCardAction(
+  cardId: number,
+  kanbanColumnId: number,
+  position: string,
+): Promise<RestoreKanbanCardResult> {
+  return restoreKanbanCard(cardId, kanbanColumnId, position);
 }

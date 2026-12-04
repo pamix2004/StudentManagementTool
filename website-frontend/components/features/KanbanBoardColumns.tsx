@@ -32,6 +32,7 @@ import { KanbanCardView, SortableKanbanCard, cardDndId } from "@/components/feat
 import AddKanbanCardForm from "@/components/features/AddKanbanCardForm";
 import KanbanCardDetails, { type KanbanCardTextChanges } from "@/components/features/KanbanCardDetails";
 import DeleteKanbanColumnModal from "@/components/features/DeleteKanbanColumnModal";
+import KanbanArchiveModal from "@/components/features/KanbanArchiveModal";
 import TrashIcon from "@/components/ui/TrashIcon";
 import TagFilter from "@/components/ui/TagFilter";
 import { matchesTagFilter } from "@/lib/tagFilter";
@@ -40,10 +41,23 @@ import {
   updateKanbanColumnPositionAction,
   moveKanbanCardAction,
   updateKanbanColumnTitleAction,
+  updateKanbanColumnWipLimitAction,
 } from "@/app/kanban-module/[kanbanId]/actions";
 
 // Same limit as the backend, used here only to hide the form. The backend still checks it.
 const MAX_COLUMNS = 5;
+
+// Same WIP limits as the backend, checked here only to show a message before sending. The backend still checks them.
+const MIN_WIP_LIMIT = 1;
+const MAX_WIP_LIMIT = 25;
+
+// The text of the WIP field as it is shown in the edit form: an empty field means "no limit".
+function wipLimitToText(wipLimit: number | null): string {
+  if (wipLimit === null) {
+    return "";
+  }
+  return String(wipLimit);
+}
 
 // Fractional index keys must be compared by code point, localeCompare would break the order.
 function byPosition(a: { position: string }, b: { position: string }) {
@@ -75,6 +89,7 @@ function SortableColumn({
   cards,
   visibleCards,
   onRenamed,
+  onWipLimitChanged,
   onCardAdded,
   onCardOpen,
   onDeleteClick,
@@ -85,6 +100,7 @@ function SortableColumn({
   // The cards of the column that match the tag filter. Only these are drawn and can be dragged.
   visibleCards: KanbanCard[];
   onRenamed: (columnId: number, title: string) => void;
+  onWipLimitChanged: (columnId: number, wipLimit: number | null) => void;
   onCardAdded: (card: KanbanCard) => void;
   onCardOpen: (cardId: number) => void;
   // Opens the "Delete column" dialog. The board shows it, outside the columns.
@@ -92,6 +108,8 @@ function SortableColumn({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(column.title);
+  // The WIP field of the edit form, an empty text means "no limit".
+  const [wipDraft, setWipDraft] = useState(wipLimitToText(column.wipLimit));
   const [renameError, setRenameError] = useState<string | null>(null);
   const [isSaving, startSaving] = useTransition();
 
@@ -103,6 +121,7 @@ function SortableColumn({
 
   function startEditing() {
     setDraft(column.title);
+    setWipDraft(wipLimitToText(column.wipLimit));
     setRenameError(null);
     setEditing(true);
   }
@@ -112,24 +131,53 @@ function SortableColumn({
     setRenameError(null);
   }
 
-  function handleRename(event: SubmitEvent<HTMLFormElement>) {
+  // Saves the title and the WIP limit. The backend has one endpoint for each, so only the changed ones are called.
+  function handleSaveEdit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const newTitle = draft.trim();
-    if (!newTitle) return;
+    if (newTitle === "") {
+      return;
+    }
+
+    let newWipLimit: number | null = null;
+    const wipText = wipDraft.trim();
+    if (wipText !== "") {
+      newWipLimit = Number(wipText);
+      if (!Number.isInteger(newWipLimit) || newWipLimit < MIN_WIP_LIMIT || newWipLimit > MAX_WIP_LIMIT) {
+        setRenameError(`The WIP limit has to be a whole number between ${MIN_WIP_LIMIT} and ${MAX_WIP_LIMIT}, or empty for no limit.`);
+        return;
+      }
+    }
+
+    const titleChanged = newTitle !== column.title;
+    const wipLimitChanged = newWipLimit !== column.wipLimit;
 
     // Nothing changed, so there is no need to call the backend.
-    if (newTitle === column.title) {
+    if (!titleChanged && !wipLimitChanged) {
       setEditing(false);
       return;
     }
 
     startSaving(async () => {
-      const result = await updateKanbanColumnTitleAction(column.id, newTitle);
-      if (!result.ok) {
-        setRenameError(result.message);
-        return;
+      if (titleChanged) {
+        const titleResult = await updateKanbanColumnTitleAction(column.id, newTitle);
+        if (!titleResult.ok) {
+          setRenameError(titleResult.message);
+          return;
+        }
+        onRenamed(column.id, titleResult.column.title);
       }
-      onRenamed(column.id, result.column.title);
+
+      if (wipLimitChanged) {
+        const wipResult = await updateKanbanColumnWipLimitAction(column.id, newWipLimit);
+        if (!wipResult.ok) {
+          // The title may already be saved, the form stays open so the limit can be corrected.
+          setRenameError(wipResult.message);
+          return;
+        }
+        onWipLimitChanged(column.id, wipResult.column.wipLimit);
+      }
+
       setEditing(false);
       setRenameError(null);
     });
@@ -155,7 +203,7 @@ function SortableColumn({
       }`}
     >
       {editing ? (
-        <form onSubmit={handleRename} className="flex flex-col gap-2 border-b border-peach px-3 py-2">
+        <form onSubmit={handleSaveEdit} className="flex flex-col gap-2 border-b border-peach px-3 py-2">
           {renameError && (
             <p role="alert" className="rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
               {renameError}
@@ -173,6 +221,21 @@ function SortableColumn({
             aria-label="Column title"
             className={inputClass}
           />
+          <label className="flex items-center justify-between gap-2 text-xs text-stone-600">
+            WIP limit
+            <input
+              type="number"
+              value={wipDraft}
+              onChange={(e) => setWipDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") cancelEditing();
+              }}
+              placeholder="No limit"
+              min={MIN_WIP_LIMIT}
+              max={MAX_WIP_LIMIT}
+              className={`${inputClass} w-24`}
+            />
+          </label>
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -214,7 +277,7 @@ function SortableColumn({
               onClick={startEditing}
               className="rounded px-1.5 py-0.5 text-xs text-stone-600 transition-colors duration-200 hover:bg-peach hover:text-stone-800"
             >
-              Rename
+              Edit
             </button>
             <button
               type="button"
@@ -278,6 +341,8 @@ export default function KanbanBoardColumns({
   const [deletingColumnId, setDeletingColumnId] = useState<number | null>(null);
   // Tags chosen in the tag filter. Empty means all cards are shown.
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+  // True while the archive of the board is shown.
+  const [archiveOpen, setArchiveOpen] = useState(false);
 
   // Cards hidden by the tag filter stay in `cards`, so their columns and positions are kept and
   // they come back unchanged when the filter is cleared. Only the visible cards are drawn and can be
@@ -510,6 +575,21 @@ export default function KanbanBoardColumns({
     setOrderedColumns((current) => current.map((c) => (c.id === columnId ? { ...c, title } : c)));
   }
 
+  // Only the WIP limit is replaced, for the same reason as above.
+  function handleWipLimitChanged(columnId: number, wipLimit: number | null) {
+    setOrderedColumns(function (current: KanbanColumn[]): KanbanColumn[] {
+      const updatedColumns: KanbanColumn[] = [];
+      for (const column of current) {
+        if (column.id === columnId) {
+          updatedColumns.push({ ...column, wipLimit: wipLimit });
+        } else {
+          updatedColumns.push(column);
+        }
+      }
+      return updatedColumns;
+    });
+  }
+
   // Only title/description are merged, so a column or position changed by a drag in the meantime is kept.
   function handleCardTextChange(cardId: number, changes: KanbanCardTextChanges) {
     setCards((current) => current.map((c) => (c.id === cardId ? { ...c, ...changes } : c)));
@@ -615,6 +695,25 @@ export default function KanbanBoardColumns({
     setOpenCardId(null);
   }
 
+  // Called by the details dialog after the backend archived the card. An archived card is not in any column,
+  // so it leaves the board the same way as a deleted card. It can be brought back from the archive.
+  function handleCardArchived(cardId: number) {
+    handleCardDeleted(cardId);
+  }
+
+  // Called by the archive after the backend restored a card. Its position was calculated after the last
+  // card of its column, so appending it to the end of the list also puts it at the end of that column.
+  function handleCardRestored(card: KanbanCard) {
+    setCards(function (current: KanbanCard[]): KanbanCard[] {
+      const updatedCards: KanbanCard[] = [];
+      for (const existingCard of current) {
+        updatedCards.push(existingCard);
+      }
+      updatedCards.push(card);
+      return updatedCards;
+    });
+  }
+
   // Called by the "Delete column" dialog after the backend deleted the column.
   // The backend deleted the column's cards too, so they are removed from the board as well.
   function handleColumnDeleted(columnId: number) {
@@ -637,6 +736,19 @@ export default function KanbanBoardColumns({
       return remainingCards;
     });
     setDeletingColumnId(null);
+  }
+
+  let archiveModal = null;
+  if (archiveOpen) {
+    archiveModal = (
+      <KanbanArchiveModal
+        kanbanBoardId={kanbanBoardId}
+        columns={orderedColumns}
+        cards={cards}
+        onRestored={handleCardRestored}
+        onClose={() => setArchiveOpen(false)}
+      />
+    );
   }
 
   // The dialog needs the column and the number of its cards.
@@ -670,15 +782,24 @@ export default function KanbanBoardColumns({
 
   return (
     <>
-      <div className="mb-3">
-        <TagFilter
-          tags={allTags}
-          selectedTagIds={selectedTagIds}
-          onChange={setSelectedTagIds}
-          shownCount={visibleCards.length}
-          totalCount={cards.length}
-          itemName="cards"
-        />
+      <div className="mb-3 flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <TagFilter
+            tags={allTags}
+            selectedTagIds={selectedTagIds}
+            onChange={setSelectedTagIds}
+            shownCount={visibleCards.length}
+            totalCount={cards.length}
+            itemName="cards"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => setArchiveOpen(true)}
+          className="shrink-0 rounded-md border border-peach bg-sand px-3 py-1.5 text-sm text-stone-800 transition-colors duration-200 hover:bg-peach"
+        >
+          Archived cards
+        </button>
       </div>
       {orderError && (
         <p role="alert" className="mb-3 rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-sm text-red-700">
@@ -703,6 +824,7 @@ export default function KanbanBoardColumns({
                 cards={cardsOfColumn(cards, column.id)}
                 visibleCards={cardsOfColumn(visibleCards, column.id)}
                 onRenamed={handleRenamed}
+                onWipLimitChanged={handleWipLimitChanged}
                 onCardAdded={handleCardAdded}
                 onCardOpen={setOpenCardId}
                 onDeleteClick={setDeletingColumnId}
@@ -769,11 +891,13 @@ export default function KanbanBoardColumns({
           onAddTag={handleAddCardTag}
           onRemoveTag={handleRemoveCardTag}
           onDeleted={handleCardDeleted}
+          onArchived={handleCardArchived}
           onClose={() => setOpenCardId(null)}
         />
       )}
       {/* Also outside the columns, like the card details above. */}
       {deleteColumnModal}
+      {archiveModal}
     </>
   );
 }

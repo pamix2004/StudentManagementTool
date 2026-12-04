@@ -1,6 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import { fetchApi, readErrorMessage } from "@/lib/apiClient";
-import type { PomodoroDto } from "@/lib/types";
+import type { PomodoroDto, PomodoroTimerKind } from "@/lib/types";
 import { isSessionActive } from "@/lib/pomodoroSession";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
@@ -9,7 +9,7 @@ export type GetPomodoroResult =
   | { ok: true; pomodoro: PomodoroDto | null }
   | { ok: false; message: string };
 
-// Result of start / pause / resume / acknowledge. conflict is true when the backend rejected the action
+// Result of start / pause / resume / acknowledge / reset. conflict is true when the backend rejected the action
 // because the timer was in a different state (e.g. changed on another device), so the page should reload it.
 export type PomodoroActionResult =
   | { ok: true; pomodoro: PomodoroDto }
@@ -70,7 +70,7 @@ async function readActionResponse(response: Response, actionName: string): Promi
   return { ok: false, message: `Could not ${actionName} the Pomodoro timer (status ${response.status}).`, conflict: false };
 }
 
-// Sends a POST without a body to /core-service/pomodoro/pause, /resume or /acknowledge.
+// Sends a POST without a body to /core-service/pomodoro/pause, /resume, /acknowledge or /reset.
 async function postPomodoroAction(path: string, actionName: string): Promise<PomodoroActionResult> {
   let response: Response;
   try {
@@ -82,16 +82,16 @@ async function postPomodoroAction(path: string, actionName: string): Promise<Pom
   return readActionResponse(response, actionName);
 }
 
-// Starts a new focus session from the beginning. The backend decides when it ends.
-// POST /core-service/pomodoro with { "duration_minutes": 25 }, returns PomodoroDto.
-// 409 if a session is still running.
-export async function startPomodoro(durationMinutes: number): Promise<PomodoroActionResult> {
+// Starts a new focus session or break from the beginning. The backend decides when it ends.
+// POST /core-service/pomodoro with { "duration_minutes": 25, "kind": "FOCUS" }, returns PomodoroDto.
+// 409 if a session is still running. A paused session is discarded by the backend.
+export async function startPomodoro(kind: PomodoroTimerKind, durationMinutes: number): Promise<PomodoroActionResult> {
   let response: Response;
   try {
     response = await fetchApi(`${API_URL}/core-service/pomodoro`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ duration_minutes: durationMinutes }),
+      body: JSON.stringify({ duration_minutes: durationMinutes, kind: kind }),
     });
   } catch (err) {
     unstable_rethrow(err);
@@ -117,4 +117,11 @@ export async function resumePomodoro(): Promise<PomodoroActionResult> {
 // 409 if the session has not finished yet. Calling it on an already acknowledged session is fine.
 export async function acknowledgePomodoro(): Promise<PomodoroActionResult> {
   return postPomodoroAction("acknowledge", "stop the alarm of");
+}
+
+// Cancels the running or paused session on every device (the Android app and other tabs go back to their start form).
+// POST /core-service/pomodoro/reset, returns PomodoroDto with status ACKNOWLEDGED and expires_at null.
+// Calling it on an already cancelled or acknowledged session is fine, 409 only if the user never started a timer.
+export async function resetPomodoro(): Promise<PomodoroActionResult> {
+  return postPomodoroAction("reset", "reset");
 }
