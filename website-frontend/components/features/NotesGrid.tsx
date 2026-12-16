@@ -90,9 +90,6 @@ function SortableNote({ note, onOpen }: { note: Note; onOpen: (noteId: number) =
     >
       <div className="mb-2 flex items-start justify-between gap-2">
         <h2 className="min-w-0 wrap-break-word text-sm font-semibold text-stone-800">{note.title}</h2>
-        <span className="shrink-0 rounded border border-peach bg-cream px-1.5 py-0.5 font-mono text-xs text-stone-600">
-          {note.position}
-        </span>
       </div>
       {/* Long notes are shortened here, the dialog shows the full text. */}
       <p className="line-clamp-6 whitespace-pre-line wrap-break-word text-sm text-stone-800">{note.body}</p>

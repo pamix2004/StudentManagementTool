@@ -12,3 +12,5 @@ node_modules/
 /package-lock.json
 .flowbite-react/
 .vscode/
+venv/
+__pycache__/

@@ -127,10 +127,6 @@ export function KanbanCardView({ card, lifted = false }: { card: KanbanCard; lif
     <div className={`rounded-md border px-3 py-2 text-sm ${backgroundClass} ${cardColorClass} transition-colors duration-200`}>
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 wrap-break-word font-medium text-stone-800">{card.title}</p>
-        {/* The fractional index key the card is sorted by, e.g. "a0". */}
-        <span title="Position" className="shrink-0 font-mono text-xs text-stone-500">
-          {card.position}
-        </span>
       </div>
       {card.description && <p className="mt-1 line-clamp-2 text-stone-600">{card.description}</p>}
       {(badge || card.deadline) && (

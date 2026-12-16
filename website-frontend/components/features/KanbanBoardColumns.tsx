@@ -288,10 +288,6 @@ function SortableColumn({
             >
               <TrashIcon className="h-3.5 w-3.5" />
             </button>
-            {/* The fractional index key the column is sorted by, e.g. "a0". */}
-            <span title="Position" className="font-mono text-xs text-stone-500">
-              {column.position}
-            </span>
           </div>
         </div>
       )}
