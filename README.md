@@ -43,10 +43,15 @@ docker run -d --name smt-rabbit -p 5672:5672 -p 15672:15672 rabbitmq:3-managemen
 
 Import schematu i danych (dump nie zawiera `CREATE DATABASE`, baza musi istnieć). Hibernate działa w trybie `ddl-auto=validate`, więc **bez importu dumpa `core-service` nie wystartuje**.
 
+W repozytorium są dwa dumpy bazy:
+
+- `dump.sql` — dump z przykładowymi danymi aplikacji (6 kont testowych, hasło = e-mail małymi literami),
+- `loadtest_dump.sql` — dump z danymi do testów obciążeniowych Locust (`locus-tests/locustfile.py`).
+
 ```bash
-# mały zestaw danych testowych
-docker exec -i smt-mysql mysql -uroot -proot core_service_db < malyDump.sql
-# lub duży zestaw do testów obciążeniowych
+# dane aplikacji
+docker exec -i smt-mysql mysql -uroot -proot core_service_db < dump.sql
+# lub dane do testów obciążeniowych Locust
 docker exec -i smt-mysql mysql -uroot -proot core_service_db < loadtest_dump.sql
 ```
 
